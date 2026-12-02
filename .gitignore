@@ -1,0 +1,8 @@
+﻿dist/
+작품전시회/
+작품전시회_갱신판/
+*.xlsx
+*.rdb
+*.zip
+__pycache__/
+*.pyc

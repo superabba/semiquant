@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>검량선 뷰어</title>
+<style>
+input[data-default="true"]{background:#fff4cc;color:#0b0b0b}
+:root{color-scheme:light;--page:#f9f9f7;--card:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--grid:#e1e0d9;--axis:#c3c2b7;--line:rgba(11,11,11,.1);--s1:#2a78d6;--s2:#eb6834;--bad:#d03b3b;--warn:#fab219;--sel:#e8f0fb}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0d0d0d;--card:#1a1a19;--ink:#fff;--ink2:#c3c2b7;--muted:#898781;--grid:#2c2c2a;--axis:#383835;--line:rgba(255,255,255,.1);--s1:#3987e5;--s2:#d95926;--sel:#1d2a3d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}
+.app{display:grid;grid-template-columns:270px minmax(0,1fr);height:100vh}
+aside{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--card)}
+aside .top{padding:12px;display:grid;gap:8px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--axis);border-radius:6px;padding:6px 9px}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button[aria-pressed=true]{background:var(--sel);border-color:var(--s1)}
+#list{overflow:auto;flex:1}
+#list button{display:flex;gap:8px;width:100%;text-align:left;border:0;border-radius:0;background:none;padding:6px 12px}
+#list button[aria-current=true]{background:var(--sel)}
+.mark{width:16px;flex:none;text-align:center;font-weight:700}
+.mark.bad{color:var(--bad)}.mark.warn{color:var(--ink2)}
+main{overflow:auto;padding:16px 20px 40px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:12px}
+label{display:grid;gap:3px;font-size:12px;color:var(--ink2)}
+label input{width:170px;font-size:15px}
+h1{font-size:20px;margin:0}h2{font-size:14px;margin:0 0 8px}
+.sub{color:var(--ink2);font-size:13px}
+.result{margin-left:auto;text-align:right}
+.result b{font-size:34px;font-weight:600;line-height:1.1}
+.flag{display:flex;gap:8px;border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:6px;padding:7px 10px;margin-top:8px;background:var(--card)}
+.flag.bad{border-left-color:var(--bad)}
+svg{display:block;width:100%;height:auto;overflow:visible}
+svg text{fill:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:var(--ink2);margin-bottom:6px}
+.legend svg{display:inline-block;width:22px;height:12px;vertical-align:-2px;margin-right:4px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--grid);padding:5px 8px;text-align:right}
+th{font-size:12px;color:var(--ink2);font-weight:600}
+td:last-child,th:last-child{text-align:left}
+#tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--axis);border-radius:6px;padding:6px 9px;font-size:12px;white-space:pre;display:none;box-shadow:0 4px 14px rgba(0,0,0,.18);z-index:9}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:12px}
+#grid button{text-align:left;padding:8px 10px}
+#grid svg{overflow:hidden}
+.banner{border:1px solid var(--axis);border-left:4px solid var(--s1);border-radius:6px;padding:7px 10px;margin-top:10px;background:var(--card)}
+.banner.bad{border-left-color:var(--bad)}
+#verdict{font-size:17px;font-weight:600}
+#position{margin:4px 0 10px;color:var(--ink2)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:10px 0 4px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.tile.in{border:2px solid var(--s1);background:var(--sel)}
+.tile b{display:block;font-size:16px}
+.tile.over{border:2px solid var(--bad)}
+#verdict.held{color:var(--bad)}
+#block{border:3px solid var(--bad);border-radius:10px;padding:12px 16px;margin-top:12px;background:var(--card)}
+#block h2{color:var(--bad);font-size:19px;margin:0 0 6px}
+#block ul{margin:0;padding-left:20px}#block li{margin:3px 0}
+.result.unusable b{color:var(--bad);font-size:28px}
+#custom{border:3px solid var(--warn);border-radius:10px;padding:10px 14px;margin-top:12px;background:var(--card)}
+#chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 8px}
+#chips button{font-variant-numeric:tabular-nums;padding:4px 10px}
+#chips button[aria-pressed=true]{background:var(--sel);border-color:var(--s1)}
+#chips button[aria-pressed=false]{color:var(--muted);text-decoration:line-through}
+[data-pick]{cursor:pointer}
+input[aria-invalid=true]{border:2px solid var(--bad)}
+[hidden]{display:none!important}
+@media (max-width:760px){.app{grid-template-columns:1fr;height:auto}aside{max-height:40vh}.result{margin-left:0;text-align:left}}
+@media print{aside,.noprint{display:none}.app{display:block;height:auto}main{overflow:visible}}
+</style>
+</head>
+<body>
+<div id="oldbrowser" style="display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:#fff;color:#111;z-index:99999;padding:32px;font-family:'Malgun Gothic',sans-serif;line-height:1.7;overflow:auto">
+  <div style="border:4px solid #c62828;padding:20px 28px;max-width:760px">
+    <h1 style="color:#c62828;margin:0 0 10px;font-size:24px">이 브라우저에서는 검량선 뷰어를 사용할 수 없습니다</h1>
+    <p>Internet Explorer 또는 오래된 브라우저로 열렸습니다. 약물 목록, 그래프, 계산이 동작하지 않으므로 <b>이 화면의 어떤 내용도 결과로 사용하지 마십시오.</b></p>
+    <p><b>해결 방법</b></p>
+    <ol>
+      <li>이 PC에 <b>Chrome</b> 또는 <b>새 Microsoft Edge</b>가 있으면 실행한 뒤, 주소창에 아래 주소를 입력하십시오.<br><b id="oldurl" style="font-size:20px"></b></li>
+      <li>둘 다 없으면 기관의 전산 담당 절차에 따라 설치를 요청하거나, Chrome 또는 Edge가 있는 다른 PC에서 실행하십시오.</li>
+    </ol>
+    <p>검은색 또는 작은 조작 창은 닫지 마십시오. 닫으면 이 주소가 열리지 않습니다.</p>
+  </div>
+</div>
+<script>
+(function () {
+  var supported = true;
+  try { new Function("var a = {b: 1}; var c = {...a}; return a?.b ?? [c].flat().length;")(); }
+  catch (e) { supported = false; }
+  if (!supported) {
+    document.getElementById("oldurl").appendChild(document.createTextNode(location.protocol === "file:" ? "(검량선뷰어.exe의 조작 창에 표시된 주소)" : location.href));
+    document.getElementById("oldbrowser").style.display = "block";
+  }
+})();
+</script>
+<div class="app">
+<aside>
+  <div class="top">
+    <input id="q" type="search" placeholder="약물 이름 검색 (Enter: 첫 항목)" aria-label="약물 검색">
+    <select id="filter" aria-label="상태 필터"><option value="all">전체</option><option value="flag">확인 필요 + 주의</option><option value="bad">확인 필요만</option></select>
+    <div class="sub" id="count"></div>
+  </div>
+  <div id="list"></div>
+</aside>
+<main>
+  <div class="row noprint">
+    <button id="vOne" aria-pressed="true">개별 검량선</button>
+    <button id="vAll" aria-pressed="false">전체 한눈에 보기</button>
+    <button id="goImport" hidden>＋ 새 검량선 가져오기</button>
+    <span class="sub" id="src" style="margin-left:auto"></span>
+  </div>
+  <div id="status" role="status"></div>
+  <section id="one">
+    <div class="card">
+      <h1 id="name"></h1><div class="sub" id="meta"></div>
+      <div class="row noprint" style="margin-top:8px;align-items:center" role="group" aria-label="검량선의 IS 선택">
+        <span class="sub">검량선 IS</span>
+        <button id="isTrimi">Trimipramine-d3 (기본)</button>
+        <button id="isDesi">Desipramine-d3</button>
+        <span class="sub" id="isNote"></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label><span id="isalabel">IS Area</span><input id="isa" inputmode="decimal" placeholder="예: 2470000"></label>
+        <label>Peak Area (이 약물)<input id="area" inputmode="decimal" placeholder="숫자 입력"></label>
+        <label>희석배수 (×) <span class="sub">기본 2 · 희석 안 했으면 1</span><input id="dil" inputmode="decimal" value="2" style="width:90px"></label>
+        <button id="clear" class="noprint">입력값 모두 지우기</button>
+        <div class="result" id="resbox" aria-live="polite"><div><b id="res">–</b> <span class="sub" id="unit">mg/L</span></div><div class="sub" id="resnote"></div></div>
+      </div>
+    </div>
+    <div id="block" role="alert" hidden></div>
+    <div id="custom" role="status" hidden></div>
+    <div id="flags"></div>
+    <div class="card" id="refcard" aria-live="polite">
+      <h2>판정: 검량선 위치와 참고 혈중농도 범위</h2>
+      <div id="verdict"></div><div id="position"></div>
+      <div class="tiles" id="tiles"></div>
+      <svg id="ref" viewBox="0 -18 860 146" style="margin-top:6px"></svg>
+      <div class="sub" id="refsource"></div>
+      <div class="sub">범위는 Calibration_Final의 참고용 혈중농도(mg/L)이며 경계값은 범위에 포함합니다. '사용 불가'인 결과(입력 문제, 확인 필요 검량선, IS 불일치, 판정 구간 밖, 읽기 오류)는 판정하지 않습니다. 판정 구간은 Cal Range 표기와 계수의 표준점 구간이 겹치는 부분입니다. 판정은 반정량 계산값을 숫자로 비교한 것입니다.</div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div class="legend" id="legend"></div>
+        <div class="noprint"><button id="sLin">선형 축</button> <button id="sLog">로그 축</button></div>
+      </div>
+      <div id="eq" style="font-weight:600;margin:4px 0 6px;font-variant-numeric:tabular-nums"></div>
+      <div id="chips" class="noprint"></div>
+      <svg id="chart" viewBox="0 0 860 440" role="img" aria-label="검량선"></svg>
+    </div>
+    <div class="card"><h2>검량점 역산 확인</h2><div style="overflow-x:auto"><table id="tbl"></table></div>
+      <div class="sub" style="margin-top:6px">역산농도 = (Peak Ratio − 절편) ÷ 기울기. 오차 ±20% 초과는 ▲로 표시합니다. 이 기준은 화면 표시용이며, 실험실의 판정 기준을 따르십시오.</div></div>
+  </section>
+  <section id="all" hidden><div class="sub" style="margin-top:12px">왼쪽 검색·필터가 함께 적용됩니다. 기본 IS(없으면 있는 검량선)를 선형 축으로 표시하며, 그림을 누르면 개별 화면으로 이동합니다.</div><div id="grid"></div></section>
+</main>
+</div>
+<div id="tip"></div>
+<script>
+const D = /*__DATA__*/null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = v => v == null || !isFinite(v) ? '–' : v === 0 ? '0' : (Math.abs(v) >= 1000 ? v.toLocaleString('en-US',{maximumFractionDigits:0}) : String(Number(v.toPrecision(4))));
+const level = it => it.flags.some(f => f[0]==='bad') ? 'bad' : it.flags.length ? 'warn' : '';
+const sym = {bad:'✖', warn:'!', '':''};
+function worstLevel(it){
+  const all=[curveOf(it,'trimi'), curveOf(it,'desi')].map(level);
+  return all.includes('bad') ? 'bad' : all.includes('warn') ? 'warn' : '';
+}
+let cur = 0, logScale = false, isPref = 'trimi'; // 기본: 선형 축, Trimipramine-d3
+const VERSION = /*__VERSION__*/0;
+let areas = {}, isMap = {};
+const MAX_DILUTION = 1000000; // 이보다 큰 값은 입력 실수로 본다
+const MIN_DILUTION = 0.000001; // 이보다 작은 값도 입력 실수로 본다
+const DEFAULT_DILUTION = '2'; // 검체를 2배 희석해 분석하는 것이 기본. 검체 하나에 하나이며 약물을 옮겨도 유지한다
+let dilution = DEFAULT_DILUTION;
+let dilutionTouched = false; // 사용자가 이 검체의 희석배수 칸을 직접 입력했다(기본값 그대로가 아니라 확인한 값)
+// 확인하지 않은 기본값이 적용되고 있으면 결과 곳곳에 '(기본값)'을 붙이고 입력칸을 눈에 띄게 한다
+const dilutionDefault = () => dilutionOf()[0] !== null && dilution.trim() === DEFAULT_DILUTION && !dilutionTouched;
+const dtag = () => dilutionDefault() ? '(기본값)' : '';
+let stale = ''; // 엑셀을 못 읽었거나 프로그램과 연결이 끊기면 모든 결과를 사용 불가로 한다
+// IS 표기가 없는 약물은 어떤 IS인지 알 수 없으므로 약물마다 따로 입력받는다
+const isKey = it => it.istd || `미표기:${it.name}`;
+const IS_TITLE = {trimi:'Trimipramine-d3', desi:'Desipramine-d3'};
+// 약물별로 가진 검량선. IS 표기가 없는 기존 검량선은 Trimipramine-d3 자리에 둔다
+function curvesOf(it){
+  return {trimi: it.istd==='IS(desi)' ? null : it, desi: it.desi ? it.desi : it.istd==='IS(desi)' ? it : null};
+}
+function curveOf(it, pref='trimi'){
+  const c = curvesOf(it), kind = c[pref] ? pref : pref==='trimi' ? 'desi' : 'trimi';
+  const x = c[kind];
+  return x===it ? {...it, kind} : {...it, slope:x.slope, icpt:x.icpt, label:x.label, rsq:x.rsq, fitR2:x.fitR2,
+    usedRange:x.usedRange, points:x.points, flags:x.flags, alt:x.alt, istd:x.istd, origin:x.origin, kind};
+}
+// 검량점 선택: 화면에서만 쓰는 임시 선택. 엑셀은 바꾸지 않는다
+let picks = {}; // '약물|IS' → 선택한 점의 번호
+let confirmed = {}; // IS 표기가 없는 검량선에서 사용자가 IS 일치를 확인한 항목. 저장하지 않는다
+const needsConfirm = it => !it.istd && !confirmed[`${it.name}|${it.kind}`];
+const pickKey = it => `${it.name}|${it.kind}`;
+const usedIndexes = it => it.points.map((p,i)=>p.used?i:-1).filter(i=>i>=0);
+const isZeroPoint = p => p.area===0 || (p.ratio!=null && p.ratio<=0); // 피크가 없는 점
+const canPick = p => p.ratio!=null && p.conc!=null && p.conc>0;
+function linearFit(xy){
+  const n=xy.length; if(n<2) return null;
+  const mx=xy.reduce((a,p)=>a+p[0],0)/n, my=xy.reduce((a,p)=>a+p[1],0)/n;
+  let sxx=0, syy=0, sxy=0;
+  for(const [x,y] of xy){ sxx+=(x-mx)**2; syy+=(y-my)**2; sxy+=(x-mx)*(y-my); }
+  if(!sxx || !syy) return null;
+  return {slope:sxy/sxx, icpt:my-sxy/sxx*mx, r2:sxy*sxy/sxx/syy};
+}
+function biasText(xy,m,b){
+  const errs=xy.map(([x,y])=>[((y-b)/m)/x-1,x]), over=errs.filter(e=>Math.abs(e[0])>0.2+1e-9);
+  if(!over.length) return null;
+  const w=over.reduce((a,e)=>Math.abs(e[0])>Math.abs(a[0])?e:a);
+  return `사용한 표준점 ${errs.length}개 중 ${over.length}개의 역산 오차가 ±20%를 넘습니다 (최대 ${w[0]>0?'+':''}${Math.round(w[0]*100)}%, ${w[1]} mg/L).`
+    + (errs.some(e=>e[0]<-1) ? ' 역산농도가 음수인 표준점이 있습니다.' : '');
+}
+// 저장된 검량선(base)에서 점 선택을 바꾼 경우의 검량선
+function withPicks(base){
+  const chosen = picks[pickKey(base)];
+  if(!chosen || chosen.join()===usedIndexes(base).join()) return base;
+  const points = base.points.map((p,i)=>({...p, used:chosen.includes(i)}));
+  const sel = points.filter(p=>p.used&&canPick(p)), xy = sel.map(p=>[p.conc,p.ratio]);
+  const f = linearFit(xy), concs = xy.map(v=>v[0]);
+  // 계수·구간 표기에 관한 경고는 다시 계산하고, 원자료 자체의 '확인 필요' 사유는 유지한다
+  const flags = base.flags.filter(g => g[0]==='bad' && !/^(?!엑셀|Desi_Curve).*(Peak Area가 비어 있는데|기울기가 음수|0인 표준점이 검량선에|area가 없는 점이 회귀에)/.test(g[1]));
+  const zeros = sel.filter(isZeroPoint);
+  if(zeros.length) flags.push(['bad',`Peak Area 또는 Peak Ratio가 0인 표준점은 검량점으로 쓸 수 없습니다 (${zeros.map(p=>p.conc).join(', ')} mg/L). 이 점을 해제하십시오.`]);
+  sel.filter(p=>p.noArea).forEach(p=>flags.push(['bad',`${p.conc} mg/L 지점은 Peak Area가 비어 있습니다. 이 점을 해제하십시오.`]));
+  if(sel.length<3) flags.push(['bad',`검량점이 ${sel.length}개입니다. 3개 이상 선택해야 검량선을 계산합니다.`]);
+  else if(!f) flags.push(['bad','선택한 점으로는 직선을 계산할 수 없습니다.']);
+  else if(!(f.slope>0)) flags.push(['bad','선택한 점의 기울기가 0 이하입니다.']);
+  const ok = sel.length>=3 && f && f.slope>0;
+  if(ok){
+    if(sel.length<5) flags.push(['warn',`검량점이 ${sel.length}개뿐입니다 (기존 방식은 5점).`]);
+    if(f.r2<0.99) flags.push(['warn',`직선성이 낮습니다 (R² = ${f.r2.toFixed(4)} < 0.99).`]);
+    const t=biasText(xy.filter((v,i)=>!sel[i].noArea),f.slope,f.icpt); if(t) flags.push(['warn',t]);
+  }
+  const range = concs.length ? [Math.min(...concs), Math.max(...concs)] : null;
+  return {...base, custom:true, original:base, points, flags, alt:null, rsq:null,
+    slope: ok?f.slope:NaN, icpt: ok?f.icpt:NaN, fitR2: ok?f.r2:null,
+    usedRange: ok?range:null, label: range?`${range[0]}-${range[1]}`:'–', count: sel.length};
+}
+const active = () => withPicks(curveOf(D.items[cur], isPref));
+function togglePoint(i){
+  const it=active(), base=it.custom?it.original:it;
+  if(!canPick(base.points[i])) return;
+  const now = new Set(picks[pickKey(base)] ?? usedIndexes(base));
+  if(!now.has(i) && isZeroPoint(base.points[i])) return; // 0인 점은 해제만 가능
+  now.has(i) ? now.delete(i) : now.add(i);
+  picks[pickKey(base)] = [...now].sort((a,b)=>a-b);
+  renderOne();
+}
+function resetPoints(){ delete picks[pickKey(curveOf(D.items[cur], isPref))]; renderOne(); }
+
+function parseNum(s){
+  s = String(s).trim();
+  if(!s) return null;
+  if(/^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g,'');
+  if(!/^(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(s)) return NaN;
+  const v = Number(s);
+  return isFinite(v) ? v : NaN;
+}
+function inputProblems(it){
+  const rawIs = String(isMap[isKey(it)] ?? '').trim(), rawA = String(areas[it.name] ?? '').trim();
+  if(!rawIs && !rawA) return []; // 아직 아무것도 입력하지 않음
+  const is = parseNum(rawIs), a = parseNum(rawA), out = [];
+  const format = '숫자 형식이 잘못되었습니다. 소수점은 마침표(.)를 쓰고 쉼표는 천 단위(예: 2,470,000)에만 쓰십시오.';
+  if(is === null) out.push('IS Area가 비어 있습니다. 이 검체의 IS 면적을 입력하십시오.');
+  else if(Number.isNaN(is)) out.push(`IS Area의 ${format}`);
+  else if(is === 0) out.push('IS Area가 0입니다. IS가 검출되지 않았으므로 주입·IS 첨가를 확인하고 재분석하십시오.');
+  if(a === null) out.push('Peak Area가 비어 있습니다. 이 약물의 분석물 면적을 입력하십시오.');
+  else if(Number.isNaN(a)) out.push(`Peak Area의 ${format}`);
+  else if(a === 0) out.push('Peak Area가 0입니다. 분석물 피크가 없으므로 검량식으로 농도를 계산할 수 없습니다. 검출 여부는 크로마토그램으로 판단하십시오.');
+  return out;
+}
+// [희석배수, 문제 문구]. 쓸 수 있으면 문제 문구는 null
+function dilutionOf(){
+  const v = parseNum(dilution);
+  if(v === null) return [null, '희석배수가 비어 있습니다. 희석하지 않았으면 1을 입력하십시오.'];
+  if(String(dilution).includes(',')) return [null, '희석배수에는 쉼표를 쓸 수 없습니다. 소수점은 마침표(.)를 쓰고 1500처럼 쉼표 없이 입력하십시오.'];
+  if(Number.isNaN(v)) return [null, '희석배수의 숫자 형식이 잘못되었습니다. 소수점은 마침표(.)를 쓰십시오.'];
+  if(!(v > 0)) return [null, '희석배수는 0보다 커야 합니다. 희석하지 않았으면 1을 입력하십시오.'];
+  if(v > MAX_DILUTION) return [null, `희석배수가 너무 큽니다. ${MAX_DILUTION.toLocaleString('en-US')}배 이하로 입력하십시오.`];
+  if(v < MIN_DILUTION) return [null, '희석배수가 너무 작습니다. 0.000001 이상으로 입력하십시오.'];
+  return [v, null];
+}
+// ratio: Peak Ratio, conc: 검량선으로 구한 측정 농도(검량 범위 확인에 씀), final: 희석배수를 곱한 최종 농도(결과·참고농도 판정에 씀)
+function sample(it){
+  const is = parseNum(isMap[isKey(it)] ?? ''), a = parseNum(areas[it.name] ?? '');
+  if(!(is > 0) || a === null || !(a > 0) || !(it.slope > 0)) return null; // 빈칸, 0, 계산할 수 없는 검량선
+  const ratio = a / is;                       // 엑셀과 동일: ((Peak/IS) - 절편) / 기울기
+  const conc = (ratio - it.icpt) / it.slope, dil = dilutionOf()[0];
+  let final = null;
+  if(dil !== null){
+    // 곱셈의 부동소수점 오차(0.7×3 = 2.0999999999999996)로 경계값 판정이 달라지지 않게 유효숫자 15자리로 정리한다. 희석하지 않을 때(×1)는 그대로
+    final = dil === 1 ? conc : Number((conc * dil).toPrecision(15));
+    if(!isFinite(final) || (final === 0 && conc !== 0)) final = null;
+  }
+  return {ratio, conc, final};
+}
+function shown(){
+  const q = $('q').value.trim().toLowerCase(), f = $('filter').value;
+  return D.items.map((it,i)=>[{...curveOf(it), mark:worstLevel(it)},i]).filter(([it]) => it.name.toLowerCase().includes(q) && (f==='all' || (f==='flag' ? it.mark : it.mark==='bad')));
+}
+function renderList(){
+  const s = shown();
+  $('count').textContent = `${s.length}개 표시 · ✖ 확인 필요 · ! 주의`;
+  $('list').innerHTML = s.map(([it,i]) => `<button data-i="${i}" aria-current="${i===cur}"><span class="mark ${it.mark}">${sym[it.mark]}</span><span>${esc(it.name)}</span></button>`).join('');
+  if(!$('all').hidden) renderGrid();
+}
+
+function scale(min,max,a,b,log){
+  const t = log ? Math.log10 : v => v, lo = t(min), hi = t(max);
+  return v => a + (t(v)-lo)/(hi-lo)*(b-a);
+}
+function ticks(min,max,log){
+  const out = [];
+  if(log){ for(let e=Math.floor(Math.log10(min)); e<=Math.ceil(Math.log10(max)); e++){ const v=10**e; if(v>=min*.999 && v<=max*1.001) out.push(Number(v.toPrecision(1))); } return out; }
+  const raw=(max-min)/6, p=10**Math.floor(Math.log10(raw)), step=[1,2,2.5,5,10].map(m=>m*p).find(s=>s>=raw);
+  for(let v=Math.ceil(min/step)*step; v<=max+step*1e-6; v+=step) out.push(Number(v.toPrecision(10)));
+  return out;
+}
+const domain = it => it.usedRange || it.label.split('-').map(Number);
+function linePath(it,m,b,from,to,X,Y,ymin){
+  let d='', pen=false;
+  for(let k=0;k<=160;k++){
+    const x = logScale ? from*(to/from)**(k/160) : from+(to-from)*k/160, y = m*x+b;
+    if(logScale && y < ymin){ pen=false; continue; }
+    d += (pen?'L':'M') + X(x).toFixed(1) + ' ' + Y(y).toFixed(1); pen=true;
+  }
+  return d;
+}
+
+function renderChart(it){
+  const W=860,H=440,L=70,R=24,T=14,B=46, s=sample(it), dom=domain(it);
+  // 선형 축은 검량 구간에 맞춰 확대하고, 로그 축은 전체 지점을 보여준다
+  const pts = it.points.filter(p => canPick(p) && (!logScale || p.ratio>0));
+  const drawn = isFinite(it.slope) && dom.every(isFinite);
+  const xs = pts.map(p=>p.conc).concat(drawn?dom:[]), ys = pts.map(p=>p.ratio).concat(drawn?dom.map(x=>it.slope*x+it.icpt):[]);
+  if(s && s.conc>0){ xs.push(Math.min(Math.max(s.conc,1e-4),10)); }
+  if(s){ ys.push(s.ratio); }
+  let xmin,xmax,ymin,ymax;
+  if(logScale){
+    const yp = ys.filter(v=>v>0);
+    xmin=10**Math.floor(Math.log10(Math.min(...xs))); xmax=Math.max(...xs)*1.4;
+    ymin=Math.min(...yp)/2; ymax=Math.max(...yp)*2;
+  } else {
+    xmin=0; xmax=Math.max(...xs)*1.06;
+    ymin=Math.min(0,...ys); ymax=Math.max(...ys,0)*1.08 || 1;
+  }
+  const X=scale(xmin,xmax,L,W-R,logScale), Y=scale(ymin,ymax,H-B,T,logScale);
+  const inY = y => y>=ymin*(logScale?.999:1) && y<=ymax;
+  let g = `<defs><clipPath id="clip"><rect x="${L}" y="${T}" width="${W-L-R}" height="${H-B-T}"/></clipPath></defs>`;
+  for(const v of ticks(ymin,ymax,logScale)) g += `<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end">${fmt(v)}</text>`;
+  for(const v of ticks(xmin,xmax,logScale)) g += `<line y1="${T}" y2="${H-B}" x1="${X(v)}" x2="${X(v)}" stroke="var(--grid)"/><text x="${X(v)}" y="${H-B+18}" text-anchor="middle">${fmt(v)}</text>`;
+  g += `<line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" stroke="var(--axis)"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">농도 (mg/L)</text><text transform="translate(14 ${(T+H-B)/2}) rotate(-90)" text-anchor="middle">Peak Ratio (분석물 / IS)</text>`;
+  let c = '';
+  if(dom.every(isFinite)) c += `<rect x="${X(dom[0])}" y="${T}" width="${X(dom[1])-X(dom[0])}" height="${H-B-T}" fill="var(--s1)" opacity=".06"/>`;
+  const lf = logScale ? xmin : 0;
+  if(it.custom){ const o=it.original, od=domain(o); if(od.every(isFinite)) c += `<path d="${linePath(o,o.slope,o.icpt,od[0],od[1],X,Y,ymin)}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="7 4"/>`; }
+  if(drawn) c += `<path d="${linePath(it,it.slope,it.icpt,lf,xmax,X,Y,ymin)}" fill="none" stroke="var(--s1)" stroke-width="1.5" stroke-dasharray="3 4" opacity=".7"/>`;
+  if(drawn) c += `<path d="${linePath(it,it.slope,it.icpt,dom[0],dom[1],X,Y,ymin)}" fill="none" stroke="var(--s1)" stroke-width="2.5"/>`;
+  if(it.alt) c += `<path d="${linePath(it,it.alt.slope,it.alt.icpt,.001,.1,X,Y,ymin)}" fill="none" stroke="var(--ink2)" stroke-width="2" stroke-dasharray="8 4"/>`;
+  g += `<g clip-path="url(#clip)">${c}</g>`;
+  for(const p of pts){
+    if(!inY(p.ratio) || p.conc>xmax) continue;
+    const tip = `검량점 ${p.conc} mg/L\nPeak Ratio ${fmt(p.ratio)}\n${p.used?'회귀에 사용 (누르면 해제)':isZeroPoint(p)?'면적·비율이 0이라 선택할 수 없음':'회귀에서 제외 (누르면 선택)'}${p.noArea?'\nPeak Area 없음':''}`;
+    const x=X(p.conc), y=Y(p.ratio);
+    g += p.noArea ? `<path d="M${x-6} ${y-6}l12 12M${x+6} ${y-6}l-12 12" stroke="var(--bad)" stroke-width="2.5"/>`
+       : `<circle cx="${x}" cy="${y}" r="5" fill="${p.used?'var(--s1)':'var(--card)'}" stroke="${p.used?'var(--card)':'var(--muted)'}" stroke-width="2"/>`;
+    g += `<circle cx="${x}" cy="${y}" r="13" fill="transparent" data-tip="${esc(tip)}" data-pick="${it.points.indexOf(p)}"/>`;
+  }
+  if(s && inY(s.ratio)){
+    const y=Y(s.ratio), on = s.conc>=xmin && s.conc<=xmax && s.conc>0, x = on ? X(s.conc) : (s.conc<=xmin?L:W-R);
+    const unusable = problems(it).length>0, ink = unusable ? 'var(--bad)' : 'var(--s2)';
+    const dl = dilutionOf()[0], diluted = (dl!==null && dl!==1 && s.final!==null) ? ` (희석배수 ×${dl}${dtag()} → ${fmt(s.final)} mg/L)` : '';
+    g += `<path d="M${L} ${y}H${x}${on?`V${H-B}`:''}" fill="none" stroke="${ink}" stroke-width="2" stroke-dasharray="6 4"/>`;
+    if(on) g += `<path d="M${x} ${y-8}l8 8-8 8-8-8z" fill="${ink}" stroke="var(--card)" stroke-width="2" data-tip="${esc(`검체${unusable?' (사용 불가)':''}${it.custom?' (임시 검량선)':''}\nPeak Ratio ${fmt(s.ratio)}\n${diluted?'측정 ':''}계산 농도 ${fmt(s.conc)} mg/L${diluted}`)}"/><text x="${x+12}" y="${y+18}" style="fill:var(--ink);font-weight:600;font-size:13px">${unusable?'⛔ 사용 불가 ':''}${it.custom?'⚠ 임시 ':''}${fmt(s.conc)} mg/L${diluted}</text>`;
+  }
+  $('chart').innerHTML = g;
+  const key = (svg,t) => `<span><svg viewBox="0 0 22 12">${svg}</svg>${t}</span>`;
+  $('legend').innerHTML = key('<circle cx="11" cy="6" r="5" fill="var(--s1)"/>','사용한 검량점')
+    + key('<circle cx="11" cy="6" r="4" fill="none" stroke="var(--muted)" stroke-width="2"/>','제외한 점')
+    + key('<path d="M0 6H22" stroke="var(--s1)" stroke-width="2.5"/>','검량선 (점선: 구간 밖 연장)')
+    + key('<path d="M11 0l6 6-6 6-6-6z" fill="var(--s2)"/>','검체')
+    + (it.custom ? key('<path d="M0 6H22" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 3"/>','원래 검량선') : '')
+    + (it.alt ? key('<path d="M0 6H22" stroke="var(--ink2)" stroke-width="2" stroke-dasharray="6 3"/>',esc(it.alt.label)) : '')
+    + (logScale && it.points.some(p=>p.ratio!=null&&p.ratio<=0) ? '<span>비율 0 이하인 점은 로그 축에서 생략</span>' : '');
+}
+
+function parseRef(t){ // "0.02-0.05", "9.6" → [lo, hi] / 해석 불가면 null
+  if(t==null || /;|\(|\*/.test(t)) return null; // * 표시는 뜻이 확인되지 않아 원문 확인
+  const v = t.split('-').map(x=>x.trim()).map(Number);
+  return v.length<=2 && v.every(n=>isFinite(n)&&n>0) ? [v[0], v[v.length-1]] : null;
+}
+const REF_NAMES=['치료','독성','치사'];
+function judge(text,c){ // 참고농도 한 칸과 계산값 비교
+  if(text==null || /^N\/?D$/i.test(text.trim())) return {state:'자료 없음'};
+  const r=parseRef(text);
+  if(!r || r[0]>r[1]) return {state:'자동 판정 불가 (원문 확인)'};
+  if(c==null) return {state:'입력 대기'};
+  if(r[0]===r[1]) return {state: c<r[0] ? '보고값 미만' : '보고값 이상', point:true};
+  return c<r[0] ? {state:'범위 미만'} : c>r[1] ? {state:'범위 초과'} : {state:'범위 안', in:true};
+}
+function summary(it,c){
+  const res=it.ref.map(t=>judge(t,c));
+  const parts=[], below=[], unread=[];
+  for(let i=2;i>=0;i--){ // 치사 → 독성 → 치료 순으로 알린다
+    const r=res[i], n=REF_NAMES[i];
+    if(r.in) parts.push(`${n}농도 범위에 해당`);
+    else if(r.state==='범위 초과') parts.push(`${n}농도 범위 상한(${parseRef(it.ref[i])[1]}) 초과`);
+    else if(r.state==='보고값 이상') parts.push(`${n} 보고값(${it.ref[i]}) 이상`);
+    else if(r.state==='범위 미만' || r.state==='보고값 미만') below.unshift(n);
+    else if(r.state.startsWith('자동')) unread.unshift(n);
+  }
+  if(!parts.length) parts.push(below.length ? `${below.join('·')} 참고값보다 낮음` : '자동 비교할 수 있는 참고농도가 없습니다');
+  if(unread.length) parts.push(`${unread.join('·')}농도는 원문 확인 필요`);
+  return {res, text:parts.join(' · ')};
+}
+// 판정에 쓰는 구간: Cal Range 표기와 계수를 만든 표준점 구간이 겹치는 부분
+function judgeRange(it){
+  if(it.custom) return it.usedRange && it.usedRange[0]<it.usedRange[1] ? it.usedRange : null; // 임시 검량선: 선택한 점의 구간
+  const m = it.label.split('-').map(x=>Number(x.trim()));
+  if(!it.usedRange || m.length!==2 || !m.every(v=>isFinite(v)&&v>0)) return null;
+  const lo=Math.max(m[0],it.usedRange[0]), hi=Math.min(m[1],it.usedRange[1]);
+  return lo<hi ? [lo,hi] : null;
+}
+// 결과를 사용하면 안 되는 이유를 모두 모은다. 하나라도 있으면 농도와 판정을 결과로 보여주지 않는다
+function problems(it){
+  const out = [];
+  if(stale) out.push(stale);
+  if(it.kind !== isPref) out.push(`${IS_TITLE[isPref]} 검량선이 없어 ${IS_TITLE[it.kind]} 검량선이 표시되어 있습니다. 검체를 ${IS_TITLE[it.kind]}(으)로 분석한 것이 맞으면 위의 [${IS_TITLE[it.kind]}] 버튼을 직접 누르십시오.`);
+  it.flags.filter(f=>f[0]==='bad').forEach(f=>out.push(`검량선 확인 필요: ${f[1]}`));
+  if(needsConfirm(it)) out.push('이 검량선은 IS 표기가 없습니다. 검량선과 검체의 IS가 같은 것을 확인한 뒤 아래 확인 버튼을 누르십시오. 확인할 수 없으면 결과를 사용하지 마십시오.');
+  const r = judgeRange(it);
+  if(!r && !it.custom) out.push('판정 구간을 정할 수 없습니다. Cal Range 표기와 검량선의 표준점 구간을 확인하십시오.');
+  if(!r && it.custom && it.slope>0) out.push('선택한 점의 농도 구간이 없어 판정할 수 없습니다.');
+  out.push(...inputProblems(it));
+  const [dil, dilProblem] = dilutionOf();
+  if(dilProblem) out.push(dilProblem);
+  const s = sample(it);
+  if(s && !isFinite(s.conc)) out.push('계산 농도가 유한한 수가 아닙니다. 입력한 면적이 지나치게 크거나 작은지 확인하십시오.');
+  if(s && dil !== null && s.final === null && isFinite(s.conc)) out.push('희석배수를 곱한 농도가 너무 크거나 작아서 계산할 수 없습니다. 입력한 면적과 희석배수를 확인하십시오.');
+  if(it.custom && !(it.slope>0)) return out;
+  if(s && r){
+    if(!(s.conc>0)) out.push('계산 농도가 0 이하입니다 (Peak Ratio가 절편 이하). 이 검량선으로는 정량할 수 없습니다.');
+    else if(s.conc<r[0]*(1-1e-9)) out.push(`판정 구간 하한 ${r[0]} mg/L 미만입니다. 검량 범위 밖의 값입니다.`);
+    else if(s.conc>r[1]*(1+1e-9)) out.push(`판정 구간 상한 ${r[1]} mg/L 초과입니다. 고농도일 수 있으므로 실험실 절차(희석 재분석 등)로 확인하십시오.`);
+  }
+  return out;
+}
+function position(it,s){
+  if(!s) return '';
+  if(s.conc<=0) return '검량선 위치: 계산 농도가 0 이하입니다 (Peak Ratio가 절편 이하).';
+  const xs=it.points.filter(p=>p.used&&!p.noArea).map(p=>p.conc);
+  if(!xs.length) return '검량선 위치: 사용한 표준점을 확인할 수 없습니다.';
+  const lo=Math.min(...xs), hi=Math.max(...xs);
+  if(s.conc<lo) return `검량선 위치: 최저 표준점 ${lo} mg/L 아래 (외삽)`;
+  if(s.conc>hi) return `검량선 위치: 최고 표준점 ${hi} mg/L 위 (외삽)`;
+  const same=xs.find(x=>Math.abs(x-s.conc)<=x*1e-9);
+  if(same!=null) return `검량선 위치: ${same} mg/L 표준점`;
+  return `검량선 위치: 표준점 ${Math.max(...xs.filter(x=>x<s.conc))} mg/L 와 ${Math.min(...xs.filter(x=>x>s.conc))} mg/L 사이`;
+}
+function renderRef(it){
+  const s=sample(it), noref=it.ref.every(v=>v==null), bad=problems(it), dil=dilutionOf()[0];
+  const c=s && !bad.length ? s.final : null; // 사용 불가면 어떤 범위에도 검체를 표시하지 않는다(희석배수를 곱한 최종 농도)
+  const sum=summary(it,c);
+  let v='IS Area와 Peak Area를 입력하면 판정합니다';
+  const tag = `[검량선 IS: ${it.istd ? IS_TITLE[it.kind] : '표기 없음'}] ` + (dil!==1 ? `[희석배수 ×${dil}${dtag()} 적용] ` : '');
+  if(bad.length) v='⛔ 판정하지 않습니다. 위의 사용 불가 사유를 확인하십시오.';
+  else if(c!=null){
+    v = (it.custom?'⚠ 임시 검량선 결과 · ':'') + tag + `${fmt(c)} mg/L → ` + (noref ? '이 약물은 참고농도 자료가 없습니다' : sum.text);
+    if(!it.istd) v += ' (! IS 표기가 없는 검량선: 사용자가 IS 일치를 확인함)';
+    if(it.flags.length) v += ' (! 이 검량선의 주의 항목을 함께 확인하십시오)';
+  }
+  $('verdict').textContent=v;
+  $('verdict').className=bad.length ? 'held' : '';
+  $('position').textContent=position(it,s) + (s && bad.length ? ' — 위치 참고용이며 결과로 사용할 수 없습니다' : '');
+  $('tiles').innerHTML=REF_NAMES.map((n,i)=>{
+    const r=sum.res[i], state = bad.length && r.state!=='자료 없음' ? '판정 보류' : r.state;
+    const over = i>0 && (state==='범위 초과' || state==='보고값 이상');
+    return `<div class="tile ${state==='범위 안'?'in':over?'over':''}"><span class="sub">${n}농도 (mg/L): ${esc(it.ref[i] ?? '–')}</span><b>${state==='범위 안'?'● ':over?'▲ ':''}${state}</b></div>`;
+  }).join('');
+  $('refsource').textContent = it.refSource ? `참고농도 출처: ${it.refSource}` : '';
+  const r=it.ref.map(parseRef), vals=r.filter(Boolean).flat();
+  $('ref').style.display = vals.length ? '' : 'none';
+  if(!vals.length){ $('ref').innerHTML=''; return; } // 숨긴 그림에 이전 약물의 검체 표시가 남지 않게 지운다
+  if(c) vals.push(c);
+  const loE=Math.floor(Math.log10(Math.min(...vals))), hiE=Math.ceil(Math.log10(Math.max(...vals)*1.05));
+  if(!(loE>=-300 && hiE<=300)){ $('ref').innerHTML=''; return; } // 그릴 수 없는 크기: 눈금을 정할 수 없다
+  const min=10**loE, max=10**hiE;
+  const X=scale(min,max,60,836,true); let g='';
+  for(const t of ticks(min,max,true)) g+=`<line x1="${X(t)}" x2="${X(t)}" y1="6" y2="104" stroke="var(--grid)"/><text x="${X(t)}" y="120" text-anchor="middle">${fmt(t)}</text>`;
+  r.forEach((q,i)=>{ const y=20+i*32; g+=`<text x="48" y="${y+4}" text-anchor="end">${REF_NAMES[i]}</text>`;
+    if(q && q[0]<=q[1]) g+=`<rect x="${X(q[0])-2}" y="${y-8}" width="${Math.max(4,X(q[1])-X(q[0])+4)}" height="16" rx="4" fill="var(--s1)" opacity="${.35+.25*i}" data-tip="${esc(REF_NAMES[i]+' '+it.ref[i]+' mg/L')}"/>`; });
+  if(c) g+=`<line x1="${X(c)}" x2="${X(c)}" y1="4" y2="106" stroke="var(--s2)" stroke-width="2.5"/><text x="${X(c)}" y="0" text-anchor="middle" style="fill:var(--ink)">검체 ${fmt(c)}</text>`;
+  $('ref').innerHTML=g;
+}
+
+function renderResult(it){
+  const s=sample(it), bad=problems(it), r=judgeRange(it), dil=dilutionOf()[0];
+  $('dil').setAttribute('aria-invalid', dilutionOf()[1]!==null);
+  $('dil').setAttribute('data-default', dilutionDefault());
+  const isv=parseNum(isMap[isKey(it)] ?? ''), av=parseNum(areas[it.name] ?? ''), typed=inputProblems(it).length>0;
+  $('isa').setAttribute('aria-invalid', typed && !(isv>0));
+  $('area').setAttribute('aria-invalid', typed && !(av>0));
+  $('resbox').classList.toggle('unusable', bad.length>0);
+  $('res').textContent = bad.length ? '⛔ 사용 불가' : s ? fmt(s.final) : '–';
+  $('unit').hidden = bad.length>0;
+  $('resnote').textContent = bad.length ? `사유 ${bad.length}건 — 아래 빨간 상자를 확인하십시오`
+    : s ? `${it.custom?'⚠ 임시 검량선(저장 안 됨) · ':''}${dil!==1?`측정 농도 ${fmt(s.conc)} mg/L × 희석배수 ${dil}${dtag()} · `:''}Peak Ratio ${fmt(s.ratio)} · ${dil!==1?'✓ 측정 농도가 판정 구간 안':'✓ 판정 구간 안'} (${r[0]}-${r[1]} mg/L)` : 'IS Area와 Peak Area를 입력하면 계산합니다';
+  $('block').hidden = !bad.length;
+  $('block').innerHTML = bad.length ? `<h2>⛔ 이 결과는 사용하지 마십시오</h2><ul>${bad.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`
+    + (needsConfirm(it) ? '<button id="confirmIs" style="margin-top:8px">검량선과 검체의 IS가 같은 것을 확인했습니다</button>' : '')
+    + (s ? `<div class="sub" style="margin-top:6px">Peak Ratio ${fmt(s.ratio)} · 계산값 ${fmt(s.conc)} mg/L${dil!==null&&dil!==1?` (희석배수 ${dil}${dtag()} 적용 전)`:''} (원인 확인용. 보고·판정에 사용 금지)</div>` : '') : '';
+}
+function renderTable(it){
+  $('tbl').innerHTML = '<tr><th>사용</th><th>표준 농도</th><th>Peak Ratio</th><th>역산농도</th><th>오차 (%)</th><th>비고</th></tr>' + it.points.map(p=>{
+    const back = p.ratio==null||!(it.slope>0)?null:(p.ratio-it.icpt)/it.slope, bias = back==null||!(p.conc>0)?null:(back/p.conc-1)*100;
+    const note = [p.used?'사용':'제외', p.noArea?'✖ Peak Area 없음':'', p.used&&Math.abs(bias)>20?'▲ ±20% 초과':''].filter(Boolean).join(' · ');
+    return `<tr style="${p.used?'':'color:var(--muted)'}"><td>${p.conc}</td><td>${fmt(p.ratio)}</td><td>${fmt(back)}</td><td>${bias==null?'–':bias.toFixed(1)}</td><td>${note}</td></tr>`;
+  }).join('');
+  [...$('tbl').querySelectorAll('tr')].slice(1).forEach((tr,i)=>{
+    const p=it.points[i];
+    tr.insertAdjacentHTML('afterbegin', `<td><input type="checkbox" data-pick="${i}" aria-label="${p.conc} mg/L 검량점 사용" ${p.used?'checked':''} ${canPick(p)&&(p.used||!isZeroPoint(p))?'':'disabled'}></td>`);
+  });
+}
+function renderPicks(it){
+  $('chips').innerHTML = '<span class="sub">검량점 선택 (mg/L):</span>' + it.points.map((p,i)=>
+    `<button data-pick="${i}" aria-pressed="${p.used}" ${canPick(p)&&(p.used||!isZeroPoint(p))?'':'disabled'} ${isZeroPoint(p)?'title="면적 또는 비율이 0인 점"':''}>${p.conc}${isZeroPoint(p)?' (0)':''}</button>`).join('')
+    + (it.custom ? '<button id="resetPicks">원래 선택으로</button>' : '');
+  $('custom').hidden = !it.custom;
+  if(it.custom){
+    const o=it.original;
+    $('custom').innerHTML = `<b>⚠ 임시 검량선: 검량점 선택을 바꾼 상태입니다. 엑셀에 저장되지 않은 검량선입니다.</b>
+      <div class="sub">원래: y = ${fmt(o.slope)}·x ${o.icpt<0?'−':'+'} ${fmt(Math.abs(o.icpt))} · R² ${o.fitR2!=null?o.fitR2.toFixed(4):'재현 불가'} · 점 ${usedIndexes(o).length}개<br>
+      선택: ${isFinite(it.slope)?`y = ${fmt(it.slope)}·x ${it.icpt<0?'−':'+'} ${fmt(Math.abs(it.icpt))} · R² ${it.fitR2.toFixed(4)} · 점 ${it.count}개 · 판정 구간 ${it.label} mg/L`:`계산할 수 없음 (점 ${it.count}개)`}</div>
+      <button onclick="resetPoints()" style="margin-top:6px">원래 선택으로 되돌리기</button>`;
+  }
+}
+function renderOne(){
+  const it=active(), has=curvesOf(D.items[cur]);
+  for(const [id,k] of [['isTrimi','trimi'],['isDesi','desi']]){ $(id).disabled=!has[k]; $(id).setAttribute('aria-pressed', it.kind===k); }
+  $('isNote').textContent = !has.desi ? 'Desipramine-d3 검량선 없음 (1-full 파일을 가져오면 추가됩니다)'
+    : !has.trimi ? 'Trimipramine-d3 검량선 없음' : '';
+  $('name').textContent=it.name;
+  $('meta').textContent=`y = ${fmt(it.slope)}·x ${it.icpt<0?'−':'+'} ${fmt(Math.abs(it.icpt))}  ·  R² ${it.fitR2!=null?it.fitR2.toFixed(4):'재현 불가'} (엑셀 RSQ ${it.rsq!=null?it.rsq.toFixed(4):'–'})  ·  Cal Range 표기 ${it.label}  ·  ${it.istd||'IS 표기 없음'}  ·  ${it.origin || `Calibration_Final ${it.row}행`}`;
+  if(it.custom) $('meta').textContent = isFinite(it.slope)
+    ? `⚠ 임시 검량선 (저장 안 됨)  ·  y = ${fmt(it.slope)}·x ${it.icpt<0?'−':'+'} ${fmt(Math.abs(it.icpt))}  ·  R² ${it.fitR2.toFixed(4)}  ·  선택 ${it.count}점, 구간 ${it.label}  ·  ${it.istd||'IS 표기 없음'}`
+    : `⚠ 임시 검량선 (저장 안 됨)  ·  계산할 수 없음 (선택 ${it.count}점)`;
+  $('eq').textContent=$('meta').textContent; // 그래프 바로 위에도 같은 정보
+  $('area').value=areas[it.name] ?? '';
+  $('dil').value=dilution;
+  $('isa').value=isMap[isKey(it)] ?? '';
+  $('isalabel').textContent=it.istd ? `${IS_TITLE[it.kind]} Area` : 'IS Area (IS 표기 없음: 이 약물 전용)';
+  // 목록의 표시는 두 IS를 모두 반영하므로, 지금 안 보는 IS 검량선의 경고도 이유를 보여준다
+  const otherKind = it.kind==='trimi' ? 'desi' : 'trimi';
+  const other = has[otherKind] ? curveOf(D.items[cur], otherKind) : null;
+  const otherNote = other && other.flags.length ? `<div class="banner"><b>${sym[level(other)]} ${IS_TITLE[otherKind]} 검량선의 ${level(other)==='bad'?'확인 필요':'주의'} 사항</b> (지금 보는 ${IS_TITLE[it.kind]} 검량선에는 해당하지 않습니다. [${IS_TITLE[otherKind]}] 버튼을 누르면 그 검량선을 볼 수 있습니다)<ul style="margin:4px 0 0;padding-left:20px">${other.flags.map(f=>`<li>${esc(f[1])}</li>`).join('')}</ul></div>` : '';
+  $('flags').innerHTML=it.flags.map(f=>`<div class="flag ${f[0]}"><b>${f[0]==='bad'?'✖ 확인 필요':'! 주의'}</b><span>${esc(f[1])}</span></div>`).join('') + otherNote;
+  $('sLog').setAttribute('aria-pressed',logScale); $('sLin').setAttribute('aria-pressed',!logScale);
+  renderPicks(it); renderResult(it); renderChart(it); renderRef(it); renderTable(it);
+}
+function mini(it){
+  const used=it.points.filter(p=>p.used&&p.ratio!=null), pts=used.length?used:it.points.filter(p=>p.ratio!=null);
+  if(!pts.length) return '';
+  const dom=domain(it);
+  const xmax=Math.max(...pts.map(p=>p.conc))*1.06, ys=pts.map(p=>p.ratio).concat(dom.map(x=>it.slope*x+it.icpt).filter(isFinite));
+  const lo=Math.min(0,...ys), hi=Math.max(0,...ys)*1.08||1;
+  const X=scale(0,xmax,4,176,false), Y=scale(lo,hi,86,4,false);
+  const line = dom.every(isFinite) ? `<path d="M${X(dom[0])} ${Y(it.slope*dom[0]+it.icpt)}L${X(dom[1])} ${Y(it.slope*dom[1]+it.icpt)}" fill="none" stroke="var(--s1)" stroke-width="2"/>` : '';
+  return `<svg viewBox="0 0 180 90">${line}${pts.map(p=>`<circle cx="${X(p.conc)}" cy="${Y(p.ratio)}" r="3" fill="${p.used?'var(--s1)':'none'}" stroke="${p.used?'var(--s1)':'var(--muted)'}"/>`).join('')}</svg>`;
+}
+function renderGrid(){
+  $('grid').innerHTML=shown().map(([it,i])=>`<button data-i="${i}"><div><span class="mark ${it.mark}">${sym[it.mark]}</span> ${esc(it.name)}</div>${mini(it)}<div class="sub">${it.istd||'IS 표기 없음'} · R² ${it.fitR2!=null?it.fitR2.toFixed(4):'재현 불가'} · ${it.usedRange?it.usedRange.join('-'):'–'}</div></button>`).join('');
+}
+function view(all){ $('one').hidden=all; $('all').hidden=!all; $('vOne').setAttribute('aria-pressed',!all); $('vAll').setAttribute('aria-pressed',all); if(all) renderGrid(); }
+function select(i){ if(i!==cur){ isPref='trimi'; picks={}; confirmed={}; } // 다른 약물로 옮기면 점 선택은 원래대로
+  cur=i; view(false); renderList(); renderOne(); document.querySelector('#list [aria-current=true]')?.scrollIntoView({block:'nearest'}); }
+
+for(const id of ['list','grid']) $(id).addEventListener('click',e=>{const b=e.target.closest('button[data-i]'); if(b) select(+b.dataset.i);});
+$('q').addEventListener('input',renderList);
+$('q').addEventListener('keydown',e=>{ if(e.key==='Enter'){ const s=shown(); if(s.length){ select(s[0][1]); $('area').focus(); } } });
+$('filter').addEventListener('change',renderList);
+$('vOne').onclick=()=>view(false); $('vAll').onclick=()=>view(true);
+$('sLog').onclick=()=>{logScale=true;renderOne()}; $('sLin').onclick=()=>{logScale=false;renderOne()};
+const refresh=()=>{const it=active();renderResult(it);renderChart(it);renderRef(it)};
+$('isTrimi').onclick=()=>{isPref='trimi';renderOne()}; $('isDesi').onclick=()=>{isPref='desi';renderOne()};
+$('isa').addEventListener('input',()=>{isMap[isKey(active())]=$('isa').value;refresh()});
+$('area').addEventListener('input',()=>{areas[D.items[cur].name]=$('area').value;refresh()});
+$('dil').addEventListener('input',()=>{dilution=$('dil').value;dilutionTouched=true;refresh()});
+$('chart').addEventListener('click',e=>{ const t=e.target.closest('[data-pick]'); if(t){ $('tip').style.display='none'; togglePoint(+t.dataset.pick); } });
+$('chips').addEventListener('click',e=>{ if(e.target.id==='resetPicks') return resetPoints(); const t=e.target.closest('button[data-pick]'); if(t) togglePoint(+t.dataset.pick); });
+$('tbl').addEventListener('change',e=>{ if(e.target.dataset.pick!=null) togglePoint(+e.target.dataset.pick); });
+$('block').addEventListener('click',e=>{ if(e.target.id==='confirmIs'){ const it=active(); confirmed[`${it.name}|${it.kind}`]=true; renderOne(); } });
+$('clear').onclick=()=>{ confirmed={}; areas={}; isMap={}; dilution=DEFAULT_DILUTION; dilutionTouched=false; picks={}; isPref='trimi'; $('isa').value=''; $('area').value=''; $('dil').value=dilution; renderOne(); };
+document.addEventListener('mousemove',e=>{const t=e.target.closest?.('[data-tip]'), tip=$('tip'); if(!t){tip.style.display='none';return;} tip.textContent=t.dataset.tip; tip.style.display='block'; tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px'; tip.style.top=(e.clientY+14)+'px';});
+const KEY='semiquant-viewer-3'; // 희석배수가 없던 예전 형식의 저장 내용(-2)은 복원하지 않는다
+// 저장할 때 생기는 부동소수점 끝자리 차이는 변경으로 보지 않는다
+const signature = () => Object.fromEntries(D.items.map(it=>[it.name, JSON.stringify([it.slope,it.icpt,it.usedRange,it.ref,it.points.map(p=>[p.conc,p.ratio,p.used]),it.desi && [it.desi.slope,it.desi.icpt,it.desi.points.map(p=>[p.conc,p.ratio,p.used])]], (k,v)=>typeof v==='number' ? Number(v.toPrecision(10)) : v)]));
+// 입력을 복원할지 정하는 키이므로 반올림하지 않는다(저장된 면적의 작은 변경도 놓치지 않는다)
+const excelKey = () => JSON.stringify([D.sourceId, D.isArea, D.items.map(it=>[it.name,it.area,it.istd,!!it.desi,it.desi?it.desi.istd:null])]);
+const banner = (text,bad) => `<div class="banner ${bad?'bad':''}">${esc(text)}</div>`;
+let notice = D.skipped.length ? banner(`✖ 기울기·절편이 숫자가 아니어서 빠진 항목: ${D.skipped.join(', ')}`,true) : '';
+function saveState(){
+  try{ sessionStorage.setItem(KEY, JSON.stringify({areas,isMap,dil:dilution,dilT:dilutionTouched,logScale,isPref,name:D.items[cur]?.name,all:!$('all').hidden,q:$('q').value,filter:$('filter').value,top:document.querySelector('main').scrollTop,sig:signature(),excel:excelKey()})); }catch(e){}
+}
+let saved=null;
+if(D.live){ try{ saved=JSON.parse(sessionStorage.getItem(KEY)); }catch(e){} }
+if(saved){
+  const sameInput = saved.excel===excelKey();
+  if(sameInput){ areas=saved.areas; isMap=saved.isMap; dilution=saved.dil ?? DEFAULT_DILUTION; dilutionTouched=!!saved.dilT; } // 입력이 지워지면 희석배수도 기본값
+  logScale=saved.logScale; isPref=saved.isPref||'trimi'; $('q').value=saved.q; $('filter').value=saved.filter;
+  cur=Math.max(0,D.items.findIndex(i=>i.name===saved.name));
+  const now=signature(), names=[...new Set([...Object.keys(now),...Object.keys(saved.sig)])].filter(n=>now[n]!==saved.sig[n]);
+  notice += banner(`${D.built} 엑셀을 다시 읽었습니다. ` + (names.length ? `달라진 약물 ${names.length}개: ${names.slice(0,8).join(', ')}${names.length>8?' 외':''}` : '검량선과 참고농도는 달라지지 않았습니다.'));
+  if(!sameInput) notice += banner('✖ 엑셀 파일, 엑셀에 저장된 IS·Peak Area 또는 약물의 IS 구성이 바뀌어 입력값을 모두 지웠습니다. 현재 검체의 값을 다시 입력하고 희석배수(기본값으로 되돌림)도 확인하십시오.',true);
+}
+if(D.notice) notice += banner(D.notice, true);
+$('status').innerHTML=notice;
+$('src').textContent = `원본: ${D.source} · 읽은 시각 ${D.built} · ` + (D.live ? '자동 갱신 켜짐' : '저장본 (자동 갱신 안 됨)');
+renderList(); renderOne();
+if(saved){ view(saved.all); document.querySelector('main').scrollTop=saved.top; }
+if(D.live){
+  $('goImport').hidden=false;
+  $('goImport').onclick=()=>{ saveState(); location.href='/import'; };
+  addEventListener('pagehide',saveState);
+  let problem='', newer='', shownNewer='';
+  const poll = async () => {
+    let msg='';
+    try{
+      const v = await (await fetch('/version',{cache:'no-store'})).json();
+      if(v.error) msg=`✖ 엑셀을 읽지 못해 화면은 이전 파일의 내용입니다. 파일을 확인하거나 다시 선택하십시오. (${v.error})`;
+      else if(v.version!==VERSION){ saveState(); location.reload(); return; }
+      newer = v.newer ? `✖ 지금 파일은 최신 저장본이 아닙니다. 최신: ${v.newer}` : '';
+    }catch(e){ msg='✖ 뷰어 프로그램과 연결이 끊겨 지금 화면은 갱신되지 않습니다. 검량선뷰어.exe를 다시 실행하십시오.'; }
+    if(msg!==problem || newer!==shownNewer){
+      const changed = msg!==problem; problem=stale=msg; shownNewer=newer;
+      $('status').innerHTML=notice+(msg?banner(msg,true):'')+(newer?banner(newer,true):'');
+      if(changed) refresh();
+    }
+    setTimeout(poll,2000);
+  };
+  poll();
+}
+</script>
+</body>
+</html>
