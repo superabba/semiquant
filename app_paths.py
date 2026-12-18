@@ -12,12 +12,30 @@ FROZEN = getattr(sys, "frozen", False)
 DATA_NAME = "검량선뷰어_데이터"
 
 
-def data_dir():
-    """None이면 프로그램 폴더를 그대로 쓴다(소스 실행)."""
-    env = os.environ.get("SEMIQUANT_DATA", "").strip()
+def documents_dir():
+    """윈도우에 등록된 '문서' 폴더(D: 드라이브나 OneDrive로 옮겨졌어도 따라간다). 못 찾으면 홈\\Documents."""
+    try:
+        import ctypes
+        folder_id = (ctypes.c_ubyte * 16)(*bytes.fromhex("D0 9A D3 FD 8F 23 AF 46 AD B4 6C 85 48 03 69 C7".replace(" ", "")))
+        buf = ctypes.c_wchar_p()
+        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None, ctypes.byref(buf)) == 0 and buf.value:
+            path = Path(buf.value)
+            ctypes.windll.ole32.CoTaskMemFree(buf)
+            return path
+    except Exception:
+        pass
+    return Path.home() / "Documents"
+
+
+def data_dir(program_dir=None):
+    """None이면 프로그램 폴더를 그대로 쓴다(소스 실행). 상대 경로의 SEMIQUANT_DATA는 프로그램 폴더 기준이다."""
+    if not FROZEN:
+        return None
+    env = os.environ.get("SEMIQUANT_DATA", "").strip().strip('"').strip()
     if env:
-        return Path(env)
-    return Path.home() / "Documents" / DATA_NAME if FROZEN else None
+        path = Path(os.path.expandvars(env)).expanduser()
+        return path if path.is_absolute() or program_dir is None else Path(program_dir) / path
+    return documents_dir() / DATA_NAME
 
 
 def log_dir(data):
@@ -31,25 +49,37 @@ def log(data, text):
     try:
         folder = log_dir(data)
         folder.mkdir(parents=True, exist_ok=True)
-        with open(folder / "viewer.log", "a", encoding="utf-8") as f:
+        with open(folder / "viewer.log", "a", encoding="utf-8", errors="backslashreplace") as f:
             f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} v{__version__} {text}\n")
-    except OSError:
+    except Exception:
         pass
 
 
 def setup(program_dir):
-    """데이터 폴더를 만들고 저장 위치를 그리로 돌린다. 데이터 폴더를 못 만들면 None(프로그램 폴더 사용)."""
-    data = data_dir()
-    if data is None:
-        return None
-    try:
-        data.mkdir(parents=True, exist_ok=True)
-        (data / "logs").mkdir(exist_ok=True)
-    except OSError:
-        return None
+    """데이터 폴더를 만들고 저장 위치를 그리로 돌린다. 돌려주는 값은 (데이터 폴더, 알릴 문제).
+    소스 실행이면 (None, ""). 데이터 폴더를 쓸 수 없으면 (None, 화면에 알릴 문구)이고 프로그램 폴더를 쓴다."""
     import excel_source, importer
+    excel_source.DATA = importer.OUT_DIR = importer.PROGRAM_DIR = None
+    try:
+        data = data_dir(program_dir)
+        if data is None:
+            return None, ""
+        (data / "logs").mkdir(parents=True, exist_ok=True)
+        probe = data / ".write_test"  # 폴더가 있어도 쓸 수 있는지 실제로 확인한다
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+    except Exception as e:
+        where = locals().get("data")
+        problem = (f"✖ 데이터 폴더({where})를 쓸 수 없어 프로그램 폴더에 저장합니다. 이 상태로는 프로그램 폴더를 새 버전으로 "
+                   f"바꿀 때 가져오기 결과와 기록이 함께 사라집니다. 원인: {e}")
+        try:  # 데이터 폴더가 없으므로 임시 폴더에 남긴다
+            import tempfile
+            log(Path(tempfile.gettempdir()) / DATA_NAME, problem)
+        except Exception:
+            pass
+        return None, problem
     excel_source.DATA = data
     excel_source.LAST = data / "마지막_엑셀.txt"
     importer.OUT_DIR = data
     importer.PROGRAM_DIR = Path(program_dir)
-    return data
+    return data, ""

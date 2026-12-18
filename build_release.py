@@ -2,7 +2,7 @@
 """전용 창을 폴더형(onedir)으로 빌드하고, 버전이 붙은 배포 폴더·zip·SHA256 파일을 만든다.
 사용: py build_release.py        (PyInstaller와 openpyxl이 필요하다. 내려받는 것은 없다)
 결과: dist\\검량선뷰어_전용창_v{버전}\\ , dist\\검량선뷰어_전용창_v{버전}.zip , dist\\검량선뷰어_전용창_v{버전}.zip.sha256"""
-import hashlib, shutil, subprocess, sys, tempfile, zipfile
+import hashlib, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 from version import __version__
 
@@ -23,35 +23,51 @@ def sha256(path):
 
 
 def main():
-    if f"v{__version__} " not in (ROOT / "release_files" / "CHANGELOG.txt").read_text(encoding="utf-8"):
-        sys.exit(f"release_files\\CHANGELOG.txt에 v{__version__} 항목이 없습니다. 먼저 적으십시오.")
-    work = Path(tempfile.gettempdir()) / "sqa_build"
-    out = work / "out"
-    if work.exists():
-        shutil.rmtree(work)
-    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed",
-           "--name", "검량선뷰어_전용창", "--hidden-import", "import_window",
-           "--distpath", str(out), "--workpath", str(work / "work"), "--specpath", str(work)]
-    for m in EXCLUDE:
-        cmd += ["--exclude-module", m]
-    subprocess.run(cmd + [str(ROOT / "viewer_app.py")], check=True, cwd=ROOT)
-    built = out / "검량선뷰어_전용창"
-    if not (built / EXE).exists():
-        sys.exit("빌드 실패: exe가 없습니다.")
-    if FOLDER.exists():
-        shutil.rmtree(FOLDER)
-    shutil.copytree(built, FOLDER)
-    # 프로그램 폴더 안의 바꿔 넣을 수 있는 파일(exe 밖)
-    shutil.copy2(ROOT / "Antipsychotics_GJ_SemiQuant_MODI.xlsx", FOLDER)
-    for name in ("CHANGELOG.txt", "사용법.txt"):
-        shutil.copy2(ROOT / "release_files" / name, FOLDER)
-    zip_path = DIST / f"{NAME}.zip"
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(FOLDER.rglob("*")):
-            z.write(f, Path(NAME) / f.relative_to(FOLDER))
-    digest = sha256(zip_path)
-    (DIST / f"{zip_path.name}.sha256").write_bytes(f"{digest} *{zip_path.name}\n".encode("utf-8"))
-    print(f"폴더: {FOLDER}\nzip : {zip_path}\nSHA256: {digest}")
+    inputs = [ROOT / "Antipsychotics_GJ_SemiQuant_MODI.xlsx", ROOT / "release_files" / "CHANGELOG.txt",
+              ROOT / "release_files" / "사용법.txt"]
+    for f in inputs:
+        if not f.is_file():
+            sys.exit(f"필요한 파일이 없습니다: {f}")
+    changelog = inputs[1].read_text(encoding="utf-8-sig")
+    if not re.search(rf"^v{re.escape(__version__)}\b", changelog, re.MULTILINE):
+        sys.exit(f"release_files\\CHANGELOG.txt에 v{__version__} 항목(줄 처음이 v{__version__})이 없습니다. 먼저 적으십시오.")
+    work = Path(tempfile.mkdtemp(prefix="sqa_build_"))  # 빌드마다 따로 쓴다
+    try:
+        out = work / "out"
+        cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed",
+               "--name", "검량선뷰어_전용창", "--hidden-import", "import_window",
+               "--distpath", str(out), "--workpath", str(work / "work"), "--specpath", str(work)]
+        for m in EXCLUDE:
+            cmd += ["--exclude-module", m]
+        subprocess.run(cmd + [str(ROOT / "viewer_app.py")], check=True, cwd=ROOT)
+        built = out / "검량선뷰어_전용창"
+        if not (built / EXE).exists():
+            sys.exit("빌드 실패: exe가 없습니다.")
+        # 폴더·zip·해시를 임시 위치에 모두 완성한 뒤 한꺼번에 바꾼다
+        stage = work / "stage" / NAME
+        shutil.copytree(built, stage)
+        shutil.copy2(inputs[0], stage)
+        for f in inputs[1:]:
+            shutil.copy2(f, stage)
+        zip_stage = work / f"{NAME}.zip"
+        with zipfile.ZipFile(zip_stage, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(stage.rglob("*")):
+                z.write(f, Path(NAME) / f.relative_to(stage))
+        with zipfile.ZipFile(zip_stage) as z:
+            if z.testzip() is not None:
+                sys.exit("zip 검사 실패")
+        digest = sha256(zip_stage)
+        DIST.mkdir(exist_ok=True)
+        zip_path = DIST / zip_stage.name
+        for old in (FOLDER,):
+            if old.exists():
+                shutil.rmtree(old)
+        shutil.move(str(stage), FOLDER)
+        shutil.move(str(zip_stage), zip_path)
+        (DIST / f"{zip_path.name}.sha256").write_bytes(f"{digest} *{zip_path.name}\n".encode("utf-8"))
+        print(f"폴더: {FOLDER}\nzip : {zip_path}\nSHA256: {digest}")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":

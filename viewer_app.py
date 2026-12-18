@@ -961,11 +961,14 @@ def main():
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         pass
-    data = app_paths.setup(build_viewer.HERE)
+    data, problem = app_paths.setup(build_viewer.HERE)
     app_paths.log(data, f"시작 (프로그램 폴더 {build_viewer.HERE})")
     root = tk.Tk()
     App.data_dir = data
-    app = App(root, Source(sys.argv[1] if len(sys.argv) > 1 else None))
+    source = Source(sys.argv[1] if len(sys.argv) > 1 else None)
+    if problem:
+        source.notice = f"{problem} {source.notice}".strip()
+    app = App(root, source)
     root.after(100, app.start)
     root.mainloop()
 
