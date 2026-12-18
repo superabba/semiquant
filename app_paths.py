@@ -4,7 +4,7 @@
 - 프로그램 폴더: exe, _internal, 정량 엑셀 양식, 사용법.txt, CHANGELOG.txt (엑셀 양식은 exe를 다시 빌드하지 않고 바꿔 넣을 수 있다)
 - 데이터 폴더: 기본 '문서\\검량선뷰어_데이터'. 환경변수 SEMIQUANT_DATA로 바꿀 수 있다.
 소스로 실행할 때(py viewer_app.py)는 예전처럼 소스 폴더를 그대로 쓴다."""
-import datetime, os, sys
+import datetime, os, shutil, sys
 from pathlib import Path
 from version import __version__
 
@@ -55,6 +55,25 @@ def log(data, text):
         pass
 
 
+def seed(program_dir, data):
+    """데이터 폴더에 날짜가 붙은 엑셀이 하나도 없으면, 프로그램 폴더에 함께 들어 있는 가장 최신 시작 데이터를 복사한다.
+    이미 있으면 아무것도 하지 않으므로 사용자가 쌓은 파일을 덮어쓰지 않는다."""
+    import excel_source
+    try:
+        def dated(folder):
+            return [f for f in Path(folder).iterdir() if f.is_file()
+                    and (m := excel_source.VERSION_NAME.fullmatch(f.name)) and m.group(1)]
+        if dated(data):
+            return
+        found = dated(program_dir)
+        if found:
+            newest = max(found, key=lambda f: f.name)
+            shutil.copy2(newest, Path(data) / newest.name)
+            log(data, f"시작 데이터를 데이터 폴더로 복사: {newest.name}")
+    except Exception as e:
+        log(data, f"시작 데이터 복사 실패: {e}")
+
+
 def setup(program_dir):
     """데이터 폴더를 만들고 저장 위치를 그리로 돌린다. 돌려주는 값은 (데이터 폴더, 알릴 문제).
     소스 실행이면 (None, ""). 데이터 폴더를 쓸 수 없으면 (None, 화면에 알릴 문구)이고 프로그램 폴더를 쓴다."""
@@ -78,6 +97,7 @@ def setup(program_dir):
         except Exception:
             pass
         return None, problem
+    seed(program_dir, data)
     excel_source.DATA = data
     excel_source.LAST = data / "마지막_엑셀.txt"
     importer.OUT_DIR = data
