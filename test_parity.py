@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """전용 창의 판정(viewer_logic.py)이 브라우저 화면(viewer_template.html)과 같은지 대조한다.
 사용:  py test_parity.py [엑셀파일 ...]     (Node.js 필요. 개발 PC에서만 실행한다)"""
-import copy, html, json, math, random, subprocess, sys
+import copy, html, json, math, random, re, subprocess, sys
 from pathlib import Path
 import build_viewer as bv
 import viewer_logic as vl
@@ -52,7 +52,7 @@ def expected_page(vm_):
     return dict(
         chips=chips, custom=custom, customHidden=not vm_["custom"],
         name=vm_["name"], meta=vm_["meta"], res=vm_["result"], resnote=vm_["resultNote"], unitHidden=bool(bad),
-        dilInvalid=str(vm_["dilutionInvalid"]).lower(), dilValue=vm_["dilutionText"],
+        isStatus=vm_["isStatus"], dilInvalid=str(vm_["dilutionInvalid"]).lower(), dilValue=vm_["dilutionText"],
         dilDefault=str(vm_["dilutionDefault"]).lower(),
         isInvalid=str(vm_["isInvalid"]).lower(), areaInvalid=str(vm_["areaInvalid"]).lower(),
         blockHidden=not bad, block=block, flags=flags, verdict=vm_["verdict"], verdictClass="held" if bad else "",
@@ -204,6 +204,7 @@ def check_functions(fn, got, fail):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # 출력이 cp949 콘솔로 가도 ✕·▲ 때문에 멈추지 않게
     paths = [Path(p) for p in sys.argv[1:]]
     if not paths:
         paths = [bv.SRC] + sorted(HERE.glob("dist/*/Antipsychotics_GJ_SemiQuant_MODI_*.xlsx"))
@@ -271,10 +272,31 @@ def main():
         for (q, f), (count, listing) in zip(s["lists"], lists):
             rows = vl.shown(s["data"]["items"], q, f)
             want = "".join(f'<button data-i="{i}" aria-current="{str(i == 0).lower()}"><span class="mark {m}">{vl.SYM[m]}'
-                           f"</span><span>{esc(n)}</span></button>" for i, m, n in rows)
+                           f'</span><span>{esc(n)}</span><span class="tag">[{vl.is_tag(s["data"]["items"][i])}]</span></button>'
+                           for i, m, n in rows)
             if listing != want or count != f"{len(rows)}개 표시 · ✖ 확인 필요 · ! 주의":
                 fail(f"{s['label']} 목록 검색 {q!r}/{f}가 다릅니다")
 
+    # 브라우저 화면의 동작: 약물을 옮겨도 IS 선택 유지, Peak Area ✕, 검색 ✕
+    ui_checked = 0
+    for s, ui in zip(sets, got["ui"]):
+        if not ui.get("skipped"):
+            required = ("clearArea", "clearSearch", "clearAll")
+            for key in required + tuple(k for k in ("keepIs", "releases", "mismatch", "noConfirm", "unmarkedConfirm") if k in ui):
+                ui_checked += 1
+                if not ui.get(key):
+                    failures.append(f"{s['label']} 브라우저 동작 {key}")
+    restore = got["restore"]  # sessionStorage 복원: 같은 입력이면 IS 선택 복원, 입력이 달라지면 기본
+    ui_checked += 3
+    if not (restore["saved"] and restore["same"] == "desi" and restore["changed"] == "trimi"):
+        failures.append(f"브라우저 상태 복원이 다릅니다: {restore}")
+    template_text = (HERE / "viewer_template.html").read_text(encoding="utf-8")
+    for button_id in ("qClear", "areaClear"):  # ✕ 버튼이 Tab 순서에 끼어들면 Peak Area 다음에 희석배수로 가지 못한다
+        ui_checked += 1
+        tag = re.search(rf'<button id="{button_id}"[^>]*>', template_text)
+        if not tag or 'tabindex="-1"' not in tag.group(0) or 'type="button"' not in tag.group(0):
+            failures.append(f"브라우저 ✕ 버튼({button_id})이 Tab 순서에서 빠져 있지 않습니다")
+    print(f"브라우저 동작 시험(IS 선택 유지, ✕ 버튼, 지우기, Tab 순서) {ui_checked}건")
     total = sum(len(s["cases"]) for s in sets)
     for s in sets:
         print(f"  {s['label']}: 약물 {len(s['data']['items'])}개, 화면 {len(s['cases'])}건, 목록 {len(s['lists'])}건")

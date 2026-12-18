@@ -112,6 +112,7 @@ class State:
         self.dilution = DEFAULT_DILUTION  # 희석배수 입력 문자열. 검체 하나에 하나이며 약물을 옮겨도 유지한다
         self.dilution_reset = False  # IS Area가 바뀌면서 기본값이 아니던 희석배수를 기본값으로 되돌렸다
         self.dilution_touched = False  # 사용자가 이 검체의 희석배수 칸을 직접 입력했다(기본값 그대로가 아니라 확인한 값)
+        self.is_kept_note = False  # 값이 있던 IS Area를 고쳐 입력이 지워졌지만 IS 선택(Desipramine-d3)은 유지했다. IS 버튼을 누를 때까지 알린다
         self.stale = ""      # 비어 있지 않으면 모든 결과를 사용 불가로 한다
 
 
@@ -135,6 +136,37 @@ def curve_of(it, pref="trimi"):
         return dict(it, kind=kind)
     keys = ("slope", "icpt", "label", "rsq", "fitR2", "usedRange", "points", "flags", "alt", "istd", "origin")
     return dict(it, kind=kind, **{k: x.get(k) for k in keys})
+
+
+def is_tag(drug):
+    """약물 목록에 붙이는 표시. T = Trimipramine-d3, D = Desipramine-d3, ? = 엑셀에 IS 표기가 없는 검량선."""
+    c = curves_of(drug)
+    parts = []
+    if c["trimi"]:
+        parts.append("T" if drug["istd"] == "IS(trimi)" else "T?")
+    if c["desi"]:
+        parts.append("D")
+    return "·".join(parts)
+
+
+def is_status(drug):
+    """이 약물의 검량선이 어떤 IS로 만든 것인지(엑셀에 입력된 IS 표기)."""
+    c = curves_of(drug)
+    if not c["trimi"]:
+        trimi = "없음"
+    elif drug["istd"] == "IS(trimi)":
+        trimi = "✔ (엑셀 IS(trimi) 표기)"
+    elif drug["istd"] is None:
+        trimi = "✔ (엑셀에 IS 표기 없음: 기본 자리로 취급 — 검체의 IS와 같은지 확인 필요)"
+    else:
+        trimi = f"✔ (알 수 없는 IS 표기 '{drug['istd']}')"
+    if not c["desi"]:
+        desi = "없음"
+    elif drug["desi"]:
+        desi = "✔ (Desi_Curve 시트)"
+    else:
+        desi = "✔ (엑셀 IS(desi) 표기)"
+    return f"이 약물의 검량선 IS — Trimipramine-d3: {trimi}  ·  Desipramine-d3: {desi}"
 
 
 def worst_level(it):
@@ -326,6 +358,8 @@ def change_is(st, key, text, before):
     st.dilution_reset = st.dilution_reset or st.dilution.strip(JS_SPACE) != DEFAULT_DILUTION
     st.dilution = DEFAULT_DILUTION
     st.dilution_touched = False
+    # IS 버튼 선택은 유지한다(고치는 칸이 숨겨지지 않게). 대신 사용자가 IS 버튼을 눌러 확인할 때까지 알린다
+    st.is_kept_note = st.is_kept_note or st.is_pref != "trimi"
     st.cleared |= {name for name, value in st.areas.items() if str(value).strip(JS_SPACE)}
     st.removed_is |= {k for k, value in st.is_map.items() if k != key and str(value).strip(JS_SPACE)}
     st.areas, st.is_map = {}, {key: text}
@@ -341,10 +375,18 @@ def cleared_note(st, current):
     filled = {name for name, value in st.areas.items() if str(value).strip(JS_SPACE)}
     pending = st.cleared - filled  # 아직 다시 입력하지 않은 약물
     # 지운 값을 모두 다시 입력해 새 값으로 작업하고 있으면 안내를 거둔다
+    keep_is = (f"검량선 IS 선택은 {IS_TITLE[st.is_pref]}로 유지되어 있습니다. 이 검체의 IS가 {IS_TITLE[st.is_pref]}이면 "
+               f"[{IS_TITLE[st.is_pref]}] 버튼을 한 번 눌러 확인하십시오(그 IS의 검량선이 없는 약물에서는 버튼이 비활성이니 "
+               "있는 약물에서 누르십시오). 기본(Trimipramine-d3) 검체이면 [입력값 모두 지우기]를 누르고 값을 다시 입력하십시오.")
     if not pending and (filled or not (st.removed_is or st.picks_removed or st.dilution_reset)):
-        # 입력을 모두 다시 채웠어도, 되돌린 희석배수는 사용자가 희석배수 칸에 직접 입력하기 전까지 알린다
-        return (f"! 희석배수를 기본값({DEFAULT_DILUTION})으로 되돌렸습니다. 이 검체의 희석배수를 확인하고 희석배수 칸에 "
-                "입력하십시오.") if st.dilution_reset else ""
+        # 입력을 모두 다시 채웠어도, 되돌린 희석배수와 유지된 IS 선택은 사용자가 확인하기 전까지 알린다
+        extra = []
+        if st.dilution_reset:
+            extra.append(f"! 희석배수를 기본값({DEFAULT_DILUTION})으로 되돌렸습니다. 이 검체의 희석배수를 확인하고 희석배수 칸에 "
+                         "입력하십시오.")
+        if st.is_kept_note:
+            extra.append("! " + keep_is)
+        return " ".join(extra)
     out = ["! IS Area가 바뀌어, 지금 고치는 IS 값만 남기고 다른 입력을 모두 지웠습니다."]
     if st.removed_is:
         out.append(f"함께 지운 IS: {', '.join(sorted(map(is_title, st.removed_is)))}.")
@@ -358,6 +400,8 @@ def cleared_note(st, current):
         names = sorted(pending, key=str.casefold)
         out.append(f"Peak Area를 다시 입력하지 않은 약물 {len(names)}개: {', '.join(names[:8])}"
                    f"{' 외' if len(names) > 8 else ''}.")
+    if st.is_kept_note:
+        out.append(keep_is)
     out.append("지금 검체의 값을 입력하십시오.")
     return " ".join(out)
 
@@ -538,8 +582,15 @@ def problems(st, it):
         out.append(st.stale)
     if it["kind"] != st.is_pref:
         want, have = IS_TITLE[st.is_pref], IS_TITLE[it["kind"]]
-        out.append(f"{want} 검량선이 없어 {have} 검량선이 표시되어 있습니다. 검체를 {have}(으)로 분석한 것이 맞으면 "
-                   f"위의 [{have}] 버튼을 직접 누르십시오.")
+        pressed = f"지금 선택은 아직 {want}입니다(버튼의 눌린 모양은 표시 중인 검량선을 뜻합니다)."
+        warn = f"이 선택은 다음 약물에도 유지되며 그 IS의 검량선이 없는 약물은 사용할 수 없으니, 다음 약물에서 IS 선택을 다시 확인하십시오."
+        if it["istd"] is None:
+            out.append(f"{want} 검량선이 없어, 엑셀에 IS 표기가 없는 검량선이 [{have}] 버튼 자리에 표시되어 있습니다. {pressed} "
+                       f"이 검량선이 검체의 IS와 같은 것으로 만든 것이 맞을 때만 위의 [{have}] 버튼을 눌러 선택을 바꾼 뒤 "
+                       f"아래 확인 버튼을 누르십시오. {warn}")
+        else:
+            out.append(f"{want} 검량선이 없어 {have} 검량선이 표시되어 있습니다. {pressed} 검체를 {have}(으)로 분석한 것이 "
+                       f"맞으면 위의 [{have}] 버튼을 직접 눌러 선택을 바꾸십시오. {warn}")
     out += [f"검량선 확인 필요: {f[1]}" for f in it["flags"] if f[0] == "bad"]
     if needs_both_confirm(st):
         trimi, desi = both_is(st)
@@ -549,9 +600,10 @@ def problems(st, it):
                    + ("두 값 중 0이거나 숫자가 아닌 값이 있어 확인할 수 없습니다." if not usable else
                       "엑셀을 정상적으로 읽은 뒤에 두 값을 확인할 수 있습니다." if st.stale else
                       "두 값이 모두 이 검체의 것이 맞을 때만 아래 확인 버튼을 누르십시오."))
-    if needs_confirm(st, it):
-        out.append("이 검량선은 IS 표기가 없습니다. 검량선과 검체의 IS가 같은 것을 확인한 뒤 아래 확인 버튼을 누르십시오. "
-                   "확인할 수 없으면 결과를 사용하지 마십시오.")
+    if needs_confirm(st, it) and it["kind"] == st.is_pref:
+        out.append("이 검량선은 IS 표기가 없습니다. 검량선과 검체의 IS가 같은 것을 확인한 뒤 "
+                   + ("엑셀을 정상적으로 읽은 뒤에 확인할 수 있습니다. " if st.stale else "아래 확인 버튼을 누르십시오. ")
+                   + "확인할 수 없으면 결과를 사용하지 마십시오.")
     r = judge_range(it)
     if not r and not it.get("custom"):
         out.append("판정 구간을 정할 수 없습니다. Cal Range 표기와 검량선의 표준점 구간을 확인하십시오.")
@@ -709,7 +761,7 @@ def view_model(st, drug):
             if math.isfinite(it["slope"]) else f"계산할 수 없음 (점 {it['count']}개)"))
 
     return dict(
-        curve=it, sample=s, problems=bad, name=it["name"], meta=equation(it), dilution=dil,
+        curve=it, sample=s, problems=bad, name=it["name"], meta=equation(it), dilution=dil, isStatus=is_status(drug),
         dilutionInvalid=dilution_of(st)[1] is not None, dilutionText=st.dilution, dilutionDefault=default,
         custom=bool(original), chips=chips, customOriginal=original_text, customSelected=selected_text,
         buttons={k: dict(enabled=bool(has[k]), pressed=it["kind"] == k) for k in ("trimi", "desi")},
@@ -718,7 +770,7 @@ def view_model(st, drug):
         isLabel=f"{IS_TITLE[it['kind']]} Area" if it["istd"] else "IS Area (IS 표기 없음: 이 약물 전용)",
         isInvalid=typed and not (is_v is not None and is_v > 0),
         areaInvalid=typed and not (a_v is not None and a_v > 0),
-        result=result, resultNote=note, blockCalc=block_calc, needsConfirm=bool(bad) and needs_confirm(st, it),
+        result=result, resultNote=note, blockCalc=block_calc, needsConfirm=bool(bad) and needs_confirm(st, it) and it["kind"] == st.is_pref,
         needsBothConfirm=can_confirm_both(st),
         flags=[("✖ 확인 필요" if f[0] == "bad" else "! 주의", f[1], f[0]) for f in it["flags"]],
         otherNote=other_note, verdict=verdict, position=pos, tiles=tiles, concForRef=c,

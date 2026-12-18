@@ -166,8 +166,14 @@ class App:
         tk.Label(side, text="약물 이름 검색 (Enter: 첫 항목)", bg=CARD, fg=INK2, font=F_SMALL, anchor="w").pack(
             fill="x", padx=10, pady=(8, 0))
         self.query = tk.StringVar()
-        self.search = tk.Entry(side, textvariable=self.query, font=(FAMILY, 11), relief="solid", bd=1)
-        self.search.pack(fill="x", padx=10, pady=4)
+        search_row = tk.Frame(side, bg=CARD)
+        search_row.pack(fill="x", padx=10, pady=4)
+        self.search = tk.Entry(search_row, textvariable=self.query, font=(FAMILY, 11), relief="solid", bd=1)
+        # 검색어를 지우고 새 약물 이름을 바로 칠 수 있게 하는 ✕
+        self.search_clear = tk.Button(search_row, text="✕", command=self.clear_search, font=F_BOLD, bg=CARD, fg=INK,
+                                      activebackground=SEL, relief="solid", bd=1, padx=7, cursor="hand2", takefocus=0)
+        self.search_clear.pack(side="right", padx=(4, 0))
+        self.search.pack(side="left", fill="x", expand=True)
         self.search.bind("<Return>", self.pick_first)
         self.filter = ttk.Combobox(side, values=list(FILTERS), state="readonly", font=F)
         self.filter.current(0)
@@ -204,6 +210,8 @@ class App:
             self.is_buttons[kind].pack(side="left", padx=(0, 6))
         self.is_note = Wrap(bar, fg=INK2, font=F_SMALL)
         self.is_note.pack(side="left", fill="x", expand=True)
+        self.is_status = Wrap(box, fg=INK, font=F_SMALL)  # 이 약물의 검량선이 어떤 IS로 만든 것인지
+        self.is_status.pack(fill="x", pady=(4, 0))
 
         row = tk.Frame(box, bg=CARD)
         row.pack(fill="x", pady=(10, 0))
@@ -216,9 +224,15 @@ class App:
         self.dilution_text = tk.StringVar(value=vl.DEFAULT_DILUTION)
         entry = dict(font=(FAMILY, 13), width=16, relief="flat", bd=3, highlightthickness=2)
         self.is_entry = tk.Entry(row, textvariable=self.is_text, **entry)
-        self.area_entry = tk.Entry(row, textvariable=self.area_text, **entry)
+        area_box = tk.Frame(row, bg=CARD)
+        self.area_entry = tk.Entry(area_box, textvariable=self.area_text, **entry)
+        # 지금 약물의 Peak Area만 비우고 바로 새 값을 입력할 수 있게 하는 ✕
+        self.area_clear = tk.Button(area_box, text="✕", command=self.clear_area, font=F_BOLD, bg=CARD, fg=INK,
+                                    activebackground=SEL, relief="solid", bd=1, padx=7, cursor="hand2", takefocus=0)
+        self.area_entry.pack(side="left")
+        self.area_clear.pack(side="left", padx=(4, 0))
         self.is_entry.grid(row=1, column=0, sticky="w")
-        self.area_entry.grid(row=1, column=1, sticky="w", padx=(10, 0))
+        area_box.grid(row=1, column=1, sticky="w", padx=(10, 0))
         # 좁은 창에서도 잘리지 않도록 입력칸 아래의 독립된 줄에 둔다
         dilution_box = tk.Frame(row, bg=CARD)
         dilution_box.grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
@@ -401,12 +415,12 @@ class App:
                 self.discard_inputs()
                 self.leave_inputs()
                 self.notices.append(("✖ 약물의 IS 표기나 IS 검량선 구성이 바뀌어 입력값을 모두 지웠습니다. "
-                                     "현재 검체의 값을 다시 입력하고 희석배수(기본값으로 되돌림)도 확인하십시오.", True))
+                                     "현재 검체의 값을 다시 입력하고 검량선 IS와 희석배수(기본값으로 되돌림)도 확인하십시오.", True))
             elif vl.excel_key(old) != vl.excel_key(data):
                 self.discard_inputs()
                 self.leave_inputs()
                 self.notices.append(("✖ 엑셀 파일 또는 엑셀에 저장된 IS·Peak Area가 바뀌어 입력값을 모두 지웠습니다. "
-                                     "현재 검체의 값을 다시 입력하고 희석배수(기본값으로 되돌림)도 확인하십시오.", True))
+                                     "현재 검체의 값을 다시 입력하고 검량선 IS와 희석배수(기본값으로 되돌림)도 확인하십시오.", True))
         self.data = data
         self.cur = next((i for i, it in enumerate(data["items"]) if it["name"] == name), 0)
         self.source_label.config(text=f"원본: {data['sourceId']}  ·  읽은 시각 {data['built']}  ·  "
@@ -435,15 +449,28 @@ class App:
             self.banners.config(height=1)
 
     # ------------------------------------------------------------ 목록
+    def clear_search(self):
+        """검색어를 지우고 목록을 처음으로 돌려, 새 약물 이름을 바로 칠 수 있게 한다."""
+        self.query.set("")
+        self.search.focus_set()
+
+    def clear_area(self):
+        """지금 약물의 Peak Area만 비운다. IS Area와 희석배수, 다른 약물의 값은 그대로 둔다."""
+        if self.data:
+            self.area_text.set("")
+            self.area_entry.focus_set()
+
     def render_list(self):
         if not self.data:
             return
         rows = vl.shown(self.data["items"], self.query.get(), FILTERS[self.filter.get()])
         self.rows = [i for i, _, _ in rows]
-        self.count.config(text=f"{len(rows)}개 표시 · ✖ 확인 필요 · ! 주의")
+        self.count.config(text=f"{len(rows)}개 표시 · ✖ 확인 필요 · ! 주의\n[T] Trimipramine-d3  [D] Desipramine-d3  "
+                               "[T?] 엑셀에 IS 표기 없음(또는 알 수 없는 표기)")
         self.listbox.delete(0, "end")
-        for _, mark, name in rows:
-            self.listbox.insert("end", {"bad": " ✖  ", "warn": "  !   ", "": "       "}[mark] + name)
+        for i, mark, name in rows:
+            self.listbox.insert("end", {"bad": " ✖  ", "warn": "  !   ", "": "       "}[mark] + name
+                                + f"  [{vl.is_tag(self.data['items'][i])}]")
             if mark == "bad":
                 self.listbox.itemconfig("end", fg=RED)
         self.mark_current()
@@ -468,8 +495,9 @@ class App:
             self.area_entry.select_range(0, "end")  # 바로 입력하면 이전 값에 이어 붙지 않고 바뀐다
 
     def select(self, index):
-        if index != self.cur:  # 다른 약물로 옮기면 IS는 기본으로, IS 일치 확인과 임시 검량점 선택은 해제한다
-            self.state.is_pref = "trimi"
+        if index != self.cur:  # 다른 약물로 옮기면 IS 일치 확인과 임시 검량점 선택은 해제한다.
+            # IS 버튼 선택은 같은 검체의 선택이므로 유지한다. 새 약물에 그 IS의 검량선이 없으면 선택은 그대로 두고
+            # '검량선이 없어 다른 IS의 검량선이 표시되어 있다'는 사유로 사용 불가가 된다(다른 IS로 조용히 계산하지 않는다)
             self.state.confirmed = set()
             self.state.picks = {}
         self.cur = index
@@ -480,6 +508,7 @@ class App:
     # ------------------------------------------------------------ 입력
     def set_is(self, kind):
         self.state.is_pref = kind
+        self.state.is_kept_note = False  # 사용자가 IS 버튼을 눌러 확인했다
         if self.data:
             self.render_one()
 
@@ -524,6 +553,7 @@ class App:
         st.areas, st.is_map, st.cleared, st.removed_is, st.both_confirmed = {}, {}, set(), set(), None
         st.picks, st.picks_removed = {}, False  # 새 검체는 저장된 검량선으로 시작한다
         st.dilution, st.dilution_reset, st.dilution_touched = vl.DEFAULT_DILUTION, False, False  # 희석배수도 기본값으로
+        st.is_pref, st.is_kept_note = "trimi", False  # 입력이 지워지는 새 검체에서는 IS 선택도 기본으로(이전 검체의 IS 선택이 남지 않게)
 
     def toggle_point(self, index):
         if self.data:
@@ -623,6 +653,7 @@ class App:
         for log, button in self.axis_buttons.items():
             set_pressed(button, log == self.log_scale)
         self.is_note.config(text=m["isNote"])
+        self.is_status.config(text=m["isStatus"])
         self.name.config(text=m["name"])
         self.meta.config(text=m["meta"])
         self.equation.config(text=m["meta"])

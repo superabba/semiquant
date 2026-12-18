@@ -19,6 +19,10 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button[aria-pre
 #list button{display:flex;gap:8px;width:100%;text-align:left;border:0;border-radius:0;background:none;padding:6px 12px}
 #list button[aria-current=true]{background:var(--sel)}
 .mark{width:16px;flex:none;text-align:center;font-weight:700}
+#list .tag{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap;align-self:center}
+.searchrow{display:flex;gap:6px}.searchrow input{flex:1;min-width:0}
+.inline{display:flex;gap:4px;align-items:center}.inline button{font-size:15px}
+#q::-webkit-search-cancel-button{display:none}
 .mark.bad{color:var(--bad)}.mark.warn{color:var(--ink2)}
 main{overflow:auto;padding:16px 20px 40px}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
@@ -96,9 +100,10 @@ input[aria-invalid=true]{border:2px solid var(--bad)}
 <div class="app">
 <aside>
   <div class="top">
-    <input id="q" type="search" placeholder="약물 이름 검색 (Enter: 첫 항목)" aria-label="약물 검색">
+    <div class="searchrow"><input id="q" type="search" placeholder="약물 이름 검색 (Enter: 첫 항목)" aria-label="약물 검색"><button id="qClear" type="button" tabindex="-1" class="noprint" title="검색어 지우기" aria-label="검색어 지우기">✕</button></div>
     <select id="filter" aria-label="상태 필터"><option value="all">전체</option><option value="flag">확인 필요 + 주의</option><option value="bad">확인 필요만</option></select>
     <div class="sub" id="count"></div>
+    <div class="sub" id="isLegend">[T] Trimipramine-d3 · [D] Desipramine-d3 · [T?] 엑셀에 IS 표기 없음(또는 알 수 없는 표기)</div>
   </div>
   <div id="list"></div>
 </aside>
@@ -119,9 +124,10 @@ input[aria-invalid=true]{border:2px solid var(--bad)}
         <button id="isDesi">Desipramine-d3</button>
         <span class="sub" id="isNote"></span>
       </div>
+      <div class="sub" id="isStatus" style="margin-top:6px"></div>
       <div class="row" style="margin-top:10px">
         <label><span id="isalabel">IS Area</span><input id="isa" inputmode="decimal" placeholder="예: 2470000"></label>
-        <label>Peak Area (이 약물)<input id="area" inputmode="decimal" placeholder="숫자 입력"></label>
+        <label>Peak Area (이 약물)<span class="inline"><input id="area" inputmode="decimal" placeholder="숫자 입력"><button id="areaClear" type="button" tabindex="-1" class="noprint" title="이 약물의 Peak Area 지우기" aria-label="이 약물의 Peak Area 지우기">✕</button></span></label>
         <label>희석배수 (×) <span class="sub">기본 2 · 희석 안 했으면 1</span><input id="dil" inputmode="decimal" value="2" style="width:90px"></label>
         <button id="clear" class="noprint">입력값 모두 지우기</button>
         <div class="result" id="resbox" aria-live="polite"><div><b id="res">–</b> <span class="sub" id="unit">mg/L</span></div><div class="sub" id="resnote"></div></div>
@@ -183,6 +189,22 @@ const IS_TITLE = {trimi:'Trimipramine-d3', desi:'Desipramine-d3'};
 // 약물별로 가진 검량선. IS 표기가 없는 기존 검량선은 Trimipramine-d3 자리에 둔다
 function curvesOf(it){
   return {trimi: it.istd==='IS(desi)' ? null : it, desi: it.desi ? it.desi : it.istd==='IS(desi)' ? it : null};
+}
+// 약물 목록의 표시: T = Trimipramine-d3, D = Desipramine-d3, ? = 엑셀에 IS 표기가 없는 검량선
+function isTag(it){
+  const c = curvesOf(it), parts = [];
+  if(c.trimi) parts.push(it.istd==='IS(trimi)' ? 'T' : 'T?');
+  if(c.desi) parts.push('D');
+  return parts.join('·');
+}
+// 이 약물의 검량선이 어떤 IS로 만든 것인지(엑셀에 입력된 IS 표기)
+function isStatusText(it){
+  const c = curvesOf(it);
+  const trimi = !c.trimi ? '없음' : it.istd==='IS(trimi)' ? '✔ (엑셀 IS(trimi) 표기)'
+    : it.istd==null ? '✔ (엑셀에 IS 표기 없음: 기본 자리로 취급 — 검체의 IS와 같은지 확인 필요)'
+    : `✔ (알 수 없는 IS 표기 '${it.istd}')`;
+  const desi = !c.desi ? '없음' : it.desi ? '✔ (Desi_Curve 시트)' : '✔ (엑셀 IS(desi) 표기)';
+  return `이 약물의 검량선 IS — Trimipramine-d3: ${trimi}  ·  Desipramine-d3: ${desi}`;
 }
 function curveOf(it, pref='trimi'){
   const c = curvesOf(it), kind = c[pref] ? pref : pref==='trimi' ? 'desi' : 'trimi';
@@ -304,7 +326,7 @@ function shown(){
 function renderList(){
   const s = shown();
   $('count').textContent = `${s.length}개 표시 · ✖ 확인 필요 · ! 주의`;
-  $('list').innerHTML = s.map(([it,i]) => `<button data-i="${i}" aria-current="${i===cur}"><span class="mark ${it.mark}">${sym[it.mark]}</span><span>${esc(it.name)}</span></button>`).join('');
+  $('list').innerHTML = s.map(([it,i]) => `<button data-i="${i}" aria-current="${i===cur}"><span class="mark ${it.mark}">${sym[it.mark]}</span><span>${esc(it.name)}</span><span class="tag">[${isTag(D.items[i])}]</span></button>`).join('');
   if(!$('all').hidden) renderGrid();
 }
 
@@ -428,9 +450,16 @@ function judgeRange(it){
 function problems(it){
   const out = [];
   if(stale) out.push(stale);
-  if(it.kind !== isPref) out.push(`${IS_TITLE[isPref]} 검량선이 없어 ${IS_TITLE[it.kind]} 검량선이 표시되어 있습니다. 검체를 ${IS_TITLE[it.kind]}(으)로 분석한 것이 맞으면 위의 [${IS_TITLE[it.kind]}] 버튼을 직접 누르십시오.`);
+  if(it.kind !== isPref){
+    const want = IS_TITLE[isPref], have = IS_TITLE[it.kind];
+    const pressed = `지금 선택은 아직 ${want}입니다(버튼의 눌린 모양은 표시 중인 검량선을 뜻합니다).`;
+    const warn = `이 선택은 다음 약물에도 유지되며 그 IS의 검량선이 없는 약물은 사용할 수 없으니, 다음 약물에서 IS 선택을 다시 확인하십시오.`;
+    out.push(it.istd==null
+      ? `${want} 검량선이 없어, 엑셀에 IS 표기가 없는 검량선이 [${have}] 버튼 자리에 표시되어 있습니다. ${pressed} 이 검량선이 검체의 IS와 같은 것으로 만든 것이 맞을 때만 위의 [${have}] 버튼을 눌러 선택을 바꾼 뒤 아래 확인 버튼을 누르십시오. ${warn}`
+      : `${want} 검량선이 없어 ${have} 검량선이 표시되어 있습니다. ${pressed} 검체를 ${have}(으)로 분석한 것이 맞으면 위의 [${have}] 버튼을 직접 눌러 선택을 바꾸십시오. ${warn}`);
+  }
   it.flags.filter(f=>f[0]==='bad').forEach(f=>out.push(`검량선 확인 필요: ${f[1]}`));
-  if(needsConfirm(it)) out.push('이 검량선은 IS 표기가 없습니다. 검량선과 검체의 IS가 같은 것을 확인한 뒤 아래 확인 버튼을 누르십시오. 확인할 수 없으면 결과를 사용하지 마십시오.');
+  if(needsConfirm(it) && it.kind===isPref) out.push('이 검량선은 IS 표기가 없습니다. 검량선과 검체의 IS가 같은 것을 확인한 뒤 ' + (stale ? '엑셀을 정상적으로 읽은 뒤에 확인할 수 있습니다. ' : '아래 확인 버튼을 누르십시오. ') + '확인할 수 없으면 결과를 사용하지 마십시오.');
   const r = judgeRange(it);
   if(!r && !it.custom) out.push('판정 구간을 정할 수 없습니다. Cal Range 표기와 검량선의 표준점 구간을 확인하십시오.');
   if(!r && it.custom && it.slope>0) out.push('선택한 점의 농도 구간이 없어 판정할 수 없습니다.');
@@ -510,7 +539,7 @@ function renderResult(it){
     : s ? `${it.custom?'⚠ 임시 검량선(저장 안 됨) · ':''}${dil!==1?`측정 농도 ${fmt(s.conc)} mg/L × 희석배수 ${dil}${dtag()} · `:''}Peak Ratio ${fmt(s.ratio)} · ${dil!==1?'✓ 측정 농도가 판정 구간 안':'✓ 판정 구간 안'} (${r[0]}-${r[1]} mg/L)` : 'IS Area와 Peak Area를 입력하면 계산합니다';
   $('block').hidden = !bad.length;
   $('block').innerHTML = bad.length ? `<h2>⛔ 이 결과는 사용하지 마십시오</h2><ul>${bad.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`
-    + (needsConfirm(it) ? '<button id="confirmIs" style="margin-top:8px">검량선과 검체의 IS가 같은 것을 확인했습니다</button>' : '')
+    + (needsConfirm(it) && it.kind===isPref ? '<button id="confirmIs" style="margin-top:8px">검량선과 검체의 IS가 같은 것을 확인했습니다</button>' : '')
     + (s ? `<div class="sub" style="margin-top:6px">Peak Ratio ${fmt(s.ratio)} · 계산값 ${fmt(s.conc)} mg/L${dil!==null&&dil!==1?` (희석배수 ${dil}${dtag()} 적용 전)`:''} (원인 확인용. 보고·판정에 사용 금지)</div>` : '') : '';
 }
 function renderTable(it){
@@ -542,6 +571,7 @@ function renderOne(){
   for(const [id,k] of [['isTrimi','trimi'],['isDesi','desi']]){ $(id).disabled=!has[k]; $(id).setAttribute('aria-pressed', it.kind===k); }
   $('isNote').textContent = !has.desi ? 'Desipramine-d3 검량선 없음 (1-full 파일을 가져오면 추가됩니다)'
     : !has.trimi ? 'Trimipramine-d3 검량선 없음' : '';
+  $('isStatus').textContent = isStatusText(D.items[cur]);
   $('name').textContent=it.name;
   $('meta').textContent=`y = ${fmt(it.slope)}·x ${it.icpt<0?'−':'+'} ${fmt(Math.abs(it.icpt))}  ·  R² ${it.fitR2!=null?it.fitR2.toFixed(4):'재현 불가'} (엑셀 RSQ ${it.rsq!=null?it.rsq.toFixed(4):'–'})  ·  Cal Range 표기 ${it.label}  ·  ${it.istd||'IS 표기 없음'}  ·  ${it.origin || `Calibration_Final ${it.row}행`}`;
   if(it.custom) $('meta').textContent = isFinite(it.slope)
@@ -574,11 +604,19 @@ function renderGrid(){
   $('grid').innerHTML=shown().map(([it,i])=>`<button data-i="${i}"><div><span class="mark ${it.mark}">${sym[it.mark]}</span> ${esc(it.name)}</div>${mini(it)}<div class="sub">${it.istd||'IS 표기 없음'} · R² ${it.fitR2!=null?it.fitR2.toFixed(4):'재현 불가'} · ${it.usedRange?it.usedRange.join('-'):'–'}</div></button>`).join('');
 }
 function view(all){ $('one').hidden=all; $('all').hidden=!all; $('vOne').setAttribute('aria-pressed',!all); $('vAll').setAttribute('aria-pressed',all); if(all) renderGrid(); }
-function select(i){ if(i!==cur){ isPref='trimi'; picks={}; confirmed={}; } // 다른 약물로 옮기면 점 선택은 원래대로
+// 다른 약물로 옮기면 임시 검량점 선택과 IS 일치 확인은 해제한다. IS 버튼 선택은 같은 검체의 선택이므로 유지한다.
+// 새 약물에 그 IS의 검량선이 없으면 선택은 그대로 두고 '검량선이 없어 다른 IS의 검량선이 표시됨' 사유로 사용 불가가 된다
+function select(i){ if(i!==cur){ picks={}; confirmed={}; }
   cur=i; view(false); renderList(); renderOne(); document.querySelector('#list [aria-current=true]')?.scrollIntoView({block:'nearest'}); }
 
 for(const id of ['list','grid']) $(id).addEventListener('click',e=>{const b=e.target.closest('button[data-i]'); if(b) select(+b.dataset.i);});
 $('q').addEventListener('input',renderList);
+// 검색어를 지우고 목록을 처음으로 돌려 새 약물 이름을 바로 칠 수 있게 한다
+function clearSearch(){ $('q').value=''; renderList(); $('q').focus(); document.querySelector('#list [aria-current=true]')?.scrollIntoView({block:'nearest'}); }
+// 지금 약물의 Peak Area만 비운다(IS Area·희석배수·다른 약물의 값은 그대로)
+function clearArea(){ areas[D.items[cur].name]=''; $('area').value=''; refresh(); $('area').focus(); }
+$('qClear').addEventListener('click',clearSearch);
+$('areaClear').addEventListener('click',clearArea);
 $('q').addEventListener('keydown',e=>{ if(e.key==='Enter'){ const s=shown(); if(s.length){ select(s[0][1]); $('area').focus(); } } });
 $('filter').addEventListener('change',renderList);
 $('vOne').onclick=()=>view(false); $('vAll').onclick=()=>view(true);
@@ -608,12 +646,12 @@ let saved=null;
 if(D.live){ try{ saved=JSON.parse(sessionStorage.getItem(KEY)); }catch(e){} }
 if(saved){
   const sameInput = saved.excel===excelKey();
-  if(sameInput){ areas=saved.areas; isMap=saved.isMap; dilution=saved.dil ?? DEFAULT_DILUTION; dilutionTouched=!!saved.dilT; } // 입력이 지워지면 희석배수도 기본값
-  logScale=saved.logScale; isPref=saved.isPref||'trimi'; $('q').value=saved.q; $('filter').value=saved.filter;
+  if(sameInput){ areas=saved.areas; isMap=saved.isMap; dilution=saved.dil ?? DEFAULT_DILUTION; dilutionTouched=!!saved.dilT; isPref=saved.isPref||'trimi'; } // 입력이 지워지면 희석배수와 IS 선택도 기본값
+  logScale=saved.logScale; $('q').value=saved.q; $('filter').value=saved.filter;
   cur=Math.max(0,D.items.findIndex(i=>i.name===saved.name));
   const now=signature(), names=[...new Set([...Object.keys(now),...Object.keys(saved.sig)])].filter(n=>now[n]!==saved.sig[n]);
   notice += banner(`${D.built} 엑셀을 다시 읽었습니다. ` + (names.length ? `달라진 약물 ${names.length}개: ${names.slice(0,8).join(', ')}${names.length>8?' 외':''}` : '검량선과 참고농도는 달라지지 않았습니다.'));
-  if(!sameInput) notice += banner('✖ 엑셀 파일, 엑셀에 저장된 IS·Peak Area 또는 약물의 IS 구성이 바뀌어 입력값을 모두 지웠습니다. 현재 검체의 값을 다시 입력하고 희석배수(기본값으로 되돌림)도 확인하십시오.',true);
+  if(!sameInput) notice += banner('✖ 엑셀 파일, 엑셀에 저장된 IS·Peak Area 또는 약물의 IS 구성이 바뀌어 입력값을 모두 지웠습니다. 현재 검체의 값을 다시 입력하고 검량선 IS와 희석배수(기본값으로 되돌림)도 확인하십시오.',true);
 }
 if(D.notice) notice += banner(D.notice, true);
 $('status').innerHTML=notice;

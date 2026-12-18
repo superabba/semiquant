@@ -214,6 +214,9 @@ def main():
     check("겹친 점은 맨 위에 그려진 점이 눌림", now is not None and used[2] not in now and used[1] in now)
     app.reset_points()
 
+    # ------------------------------------------------------------ ✕ 버튼과 IS 현황
+    ui_tests(app, root, pump, texts, target)
+
     # ------------------------------------------------------------ 희석배수
     dilution_tests(app, root, pump, texts, target)
 
@@ -536,6 +539,173 @@ def import_tests(app, root, tmp, work, pump, wait, texts):
     finally:
         import_window.filedialog.askopenfilename, import_window.messagebox.askyesno = real_dialog, real_ask
         import_window.ImportWindow.ask_save = real_ask_save
+
+
+def ui_tests(app, root, pump, texts, target):
+    app.clear_inputs()
+    items = app.data["items"]
+    app.query.set("zzz-없는-약물")
+    pump(0.2)
+    check("검색어를 쓰면 목록이 줄어듦", app.listbox.size() < len(items))
+    app.search_clear.invoke()
+    pump(0.2)
+    check("검색칸의 ✕를 누르면 검색어가 지워지고 목록이 처음으로 돌아감",
+          app.query.get() == "" and app.listbox.size() == len(items))
+    app.select(target)
+    name = items[target]["name"]
+    app.is_text.set("1000000")
+    app.remember_is()
+    app.area_text.set("5000")
+    app.dilution_text.set("5")
+    other = (target + 1) % len(items)
+    app.state.areas[items[other]["name"]] = "777"
+    app.area_clear.invoke()
+    pump(0.2)
+    check("Peak Area ✕는 이 약물의 Peak Area만 비우고 IS·희석배수·다른 약물은 그대로",
+          app.area_text.get() == "" and app.state.areas.get(name) == "" and app.is_text.get() == "1000000"
+          and app.dilution_text.get() == "5" and app.state.areas.get(items[other]["name"]) == "777"
+          and not app.state.cleared)
+    app.clear_inputs()
+    # IS 버튼 선택은 약물을 옮겨도 유지된다. 새 약물에 그 IS의 검량선이 없으면 조용히 바꾸지 않고 사용 불가
+    both_list = [i for i, d in enumerate(items) if d["istd"] == "IS(trimi)" and d["desi"]]
+    if len(both_list) < 2:
+        check("시험에 쓸 Trimipramine-d3+Desi_Curve 약물이 둘 이상 있음", False)
+        return
+    both_a, both_b = both_list[:2]
+    desi_one = next(i for i, d in enumerate(items) if d["istd"] == "IS(desi)" and not d["desi"])
+    trimi_one = next(i for i, d in enumerate(items) if d["istd"] == "IS(trimi)" and not d["desi"])
+    app.select(both_a)
+    app.set_is("desi")
+    app.select(both_b)
+    check("약물을 옮겨도 Desipramine-d3 버튼 선택이 유지되고 그 검량선이 표시됨",
+          app.state.is_pref == "desi" and app.model["curve"]["kind"] == "desi")
+    app.select(desi_one)
+    check("Desipramine-d3 전용 약물로 옮겨도 버튼을 다시 누르지 않고 그 검량선으로 계산",
+          app.state.is_pref == "desi" and app.model["curve"]["kind"] == "desi"
+          and not any("검량선이 없어" in p for p in app.model["problems"]))
+    app.select(trimi_one)
+    check("그 IS의 검량선이 없는 약물에서는 선택을 바꾸지 않고 사용 불가로 알림",
+          app.state.is_pref == "desi" and app.model["curve"]["kind"] == "trimi" and app.result.cget("text") == "⛔ 사용 불가"
+          and any("Desipramine-d3 검량선이 없어 Trimipramine-d3" in t for t in texts(app.block)))
+    app.select(both_a)
+    check("다시 Desipramine-d3 검량선이 있는 약물로 오면 선택대로 표시", app.model["curve"]["kind"] == "desi")
+    # 엑셀 표기가 없는 약물에서 Desipramine-d3를 고른 채라면, 그 검량선이 어떤 IS인지 확인되지 않았음을 알린다
+    unmarked_only = next((i for i, d in enumerate(items) if d["istd"] is None and not d["desi"]), None)
+    if unmarked_only is None:
+        check("시험에 쓸 IS 표기 없는 약물이 있음", False)
+    else:
+        app.select(unmarked_only)
+        check("Desipramine-d3 선택 상태에서 IS 표기 없는 약물은 사용 불가이고 이유(IS 표기 없음)를 알림",
+              app.result.cget("text") == "⛔ 사용 불가" and any("IS 표기가 없는 검량선" in t and "아직 Desipramine-d3입니다" in t
+                                                              and "다음 약물에도 유지" in t for t in texts(app.block)))
+        check("선택이 맞지 않는 동안에는 IS 일치 확인 버튼을 보이지 않음", app.model["needsConfirm"] is False
+              and not any(p.startswith("이 검량선은 IS 표기가 없습니다") for p in app.model["problems"]))
+        app.set_is("trimi")
+        check("IS 버튼을 맞춘 뒤에야 IS 일치 확인 버튼과 확인 사유가 나옴", app.model["needsConfirm"] is True
+              and any(p.startswith("이 검량선은 IS 표기가 없습니다") for p in app.model["problems"]))
+        app.set_is("desi")
+    # 입력이 유지되는 엑셀 다시 읽기(내용이 같음)에서는 같은 검체이므로 IS 선택이 그대로 남는다
+    app.select(both_a)
+    app.set_is("desi")
+    app.apply_data(copy.deepcopy(app.data))
+    pump(0.2)
+    check("내용이 같은 엑셀 다시 읽기에서는 IS 선택이 유지됨", app.state.is_pref == "desi")
+    # 입력이 지워지는 엑셀 다시 읽기(새 검체로 본다)에서는 IS 선택도 기본으로 돌아간다
+    app.select(both_a)
+    app.set_is("desi")
+    original = app.data
+    changed = copy.deepcopy(original)
+    changed["sourceId"] += " (다른 파일)"
+    app.apply_data(changed)
+    pump(0.2)
+    check("입력이 지워지는 엑셀 다시 읽기에서는 IS 선택도 기본으로 돌아감",
+          app.state.is_pref == "trimi" and app.model["curve"]["kind"] == "trimi")
+    check("입력이 지워지는 다시 읽기 안내에 검량선 IS 초기화가 들어 있음", any("검량선 IS" in n[0] for n in app.notices))
+    app.apply_data(original)
+    app.select(both_a)
+    # 값이 있던 IS Area를 고쳐 다른 입력이 지워질 때는 IS 선택을 유지하되 안내한다(고치는 칸이 숨겨지지 않게)
+    state_note = vl.State()
+    state_note.is_pref, state_note.is_map, state_note.areas = "desi", {"IS(desi)": "2"}, {"x": "5"}
+    vl.change_is(state_note, "IS(desi)", "3", "2")
+    check("IS Area를 고쳐 입력이 지워질 때 IS 선택은 유지하고 안내함",
+          state_note.is_pref == "desi" and "IS 선택은 Desipramine-d3로 유지" in vl.cleared_note(state_note, "x"))
+    # 앱 화면: Peak Area를 먼저 지운 뒤에도, 새 Peak Area를 입력한 뒤에도 IS 버튼을 누를 때까지 안내가 남는다
+    app.clear_inputs()
+    app.select(both_a)
+    app.set_is("desi")
+    app.is_text.set("2000000")
+    app.remember_is()
+    app.area_text.set("5000")
+    app.area_clear.invoke()
+    app.is_text.set("2100000")
+    pump(0.3)
+    check("Peak Area를 지운 뒤 IS를 고쳐도 IS 선택 유지 안내가 표시됨",
+          app.cleared_box.winfo_ismapped() and any("IS 선택은 Desipramine-d3로 유지" in t for t in texts(app.cleared_box)))
+    app.area_text.set("7000")
+    pump(0.3)
+    check("새 Peak Area를 입력해도 IS 버튼을 누를 때까지 안내가 남음",
+          app.cleared_box.winfo_ismapped() and any("IS 선택은 Desipramine-d3로 유지" in t for t in texts(app.cleared_box)))
+    app.set_is("desi")
+    pump(0.3)
+    check("IS 버튼을 눌러 확인하면 안내가 사라짐", not app.cleared_box.winfo_ismapped() and not app.state.is_kept_note)
+    # 지울 입력이 없던 경우: 사실과 다른 '모두 지웠다'는 문구 없이 유지 안내만 낸다
+    app.clear_inputs()
+    app.select(both_a)
+    app.set_is("desi")
+    app.is_text.set("2000000")
+    app.remember_is()
+    app.is_text.set("2100000")
+    pump(0.3)
+    texts_now = texts(app.cleared_box)
+    check("지운 입력이 없으면 '다른 입력을 모두 지웠다'는 문구 없이 IS 유지 안내만 표시",
+          app.cleared_box.winfo_ismapped() and app.state.is_kept_note
+          and any("IS 선택은 Desipramine-d3로 유지" in t and "[Desipramine-d3] 버튼" in t and "[Trimipramine-d3 (기본)]" not in t
+                  for t in texts_now)
+          and not any("모두 지웠습니다" in t for t in texts_now))
+    # 희석배수 되돌림과 IS 유지 안내가 함께 필요하면 둘 다 알린다
+    both_note = vl.State()
+    both_note.is_pref, both_note.is_kept_note, both_note.dilution_reset = "desi", True, True
+    note_text = vl.cleared_note(both_note, "x")
+    check("희석배수 되돌림과 IS 유지 안내가 함께 표시됨", "희석배수" in note_text and "되돌렸습니다" in note_text and "IS 선택은 Desipramine-d3로 유지" in note_text)
+    # 안내가 켜진 채로 [입력값 모두 지우기]·입력이 지워지는 다시 읽기를 하면 안내가 함께 사라진다
+    app.clear_inputs()
+    pump(0.3)
+    check("안내가 켜진 채 [입력값 모두 지우기]를 누르면 안내와 플래그가 사라짐",
+          not app.state.is_kept_note and not app.cleared_box.winfo_ismapped() and app.state.is_pref == "trimi")
+    app.select(both_a)
+    app.set_is("desi")
+    app.is_text.set("2000000")
+    app.remember_is()
+    app.is_text.set("2100000")
+    app.state.is_kept_note = True
+    changed_kept = copy.deepcopy(app.data)
+    changed_kept["sourceId"] += " (또 다른 파일)"
+    app.apply_data(changed_kept)
+    pump(0.3)
+    check("안내가 켜진 채 입력이 지워지는 다시 읽기를 하면 플래그도 해제됨",
+          not app.state.is_kept_note and app.state.is_pref == "trimi")
+    app.clear_inputs()
+    app.select(both_a)
+    app.clear_inputs()
+    check("[입력값 모두 지우기] 뒤에는 IS 선택이 기본(Trimipramine-d3)으로 돌아감",
+          app.state.is_pref == "trimi" and app.model["curve"]["kind"] == "trimi")
+    # 이 약물의 검량선이 어떤 IS인지
+    desi_only = next(i for i, d in enumerate(items) if d["istd"] == "IS(desi)" and not d["desi"])
+    both = next(i for i, d in enumerate(items) if d["istd"] == "IS(trimi)" and d["desi"])
+    trimi_only = next(i for i, d in enumerate(items) if d["istd"] == "IS(trimi)" and not d["desi"])
+    unmarked = next(i for i, d in enumerate(items) if d["istd"] is None and not d["desi"])
+    rows = app.listbox.get(0, "end")
+    for index, expect, tag in ((desi_only, ["Trimipramine-d3: 없음", "Desipramine-d3: ✔ (엑셀 IS(desi) 표기)"], "[D]"),
+                               (both, ["Trimipramine-d3: ✔ (엑셀 IS(trimi) 표기)", "Desipramine-d3: ✔ (Desi_Curve 시트)"], "[T·D]"),
+                               (trimi_only, ["Trimipramine-d3: ✔ (엑셀 IS(trimi) 표기)", "Desipramine-d3: 없음"], "[T]"),
+                               (unmarked, ["엑셀에 IS 표기 없음", "Desipramine-d3: 없음"], "[T?]")):
+        app.select(index)
+        pump(0.2)
+        text = app.is_status.cget("text")
+        shown = items[index]["name"]
+        check(f"IS 현황 표시({shown})", all(e in text for e in expect))
+        check(f"약물 목록의 IS 표시({shown} → {tag})", any(shown in row and row.endswith(tag) for row in rows))
+    app.clear_inputs()
 
 
 def dilution_tests(app, root, pump, texts, target):

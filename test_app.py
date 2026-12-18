@@ -391,9 +391,9 @@ def main():
     check("두 번째 IS를 입력하면 두 값을 보여주며 사용 불가", blocked() and button("두 IS 값") is not None
           and any("1000000" in t and "900000" in t for t in texts(app.block)))
     app.select(other_drug)
-    app.select(both)  # 다른 약물에 갔다 오면 기본 IS(Trimipramine)로 돌아간다
-    check("기본 IS로 돌아가도 이전 값의 결과를 보여주지 않음",
-          app.state.is_pref == "trimi" and screen_blocked("IS Area가 두 가지 모두"))
+    app.select(both)  # 다른 약물에 갔다 와도 고른 IS 버튼(Desipramine-d3)은 유지된다
+    check("약물을 옮겼다 와도 IS 선택은 유지되고, 확인 전에는 이전 값의 결과를 보여주지 않음",
+          app.state.is_pref == "desi" and screen_blocked("IS Area가 두 가지 모두"))
     button("두 IS 값").invoke()
     pump(0.2)
     check("확인 버튼을 누르면 결과를 표시", not blocked() and button("두 IS 값") is None)
