@@ -8,6 +8,8 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 import viewer_logic as vl
 from excel_source import Source
+import app_paths, build_viewer
+from version import __version__
 
 PAGE, CARD, INK, INK2, MUTED = "#f4f4f1", "#ffffff", "#0b0b0b", "#52514e", "#898781"
 GRID, AXIS, BLUE, ORANGE, RED, AMBER, SEL, SHADE = ("#e1e0d9", "#c3c2b7", "#2a78d6", "#eb6834", "#c62f2f",
@@ -93,6 +95,8 @@ class Scrolled(tk.Frame):
 
 
 class App:
+    data_dir = None  # 데이터 폴더(exe로 실행할 때). 로그를 여기에 남긴다
+
     def __init__(self, root, source):
         self.root, self.source = root, source
         self.state = vl.State()
@@ -115,7 +119,7 @@ class App:
     # ------------------------------------------------------------ 화면 구성
     def build_widgets(self):
         root = self.root
-        root.title("검량선 뷰어 (전용 창)")
+        root.title(f"검량선 뷰어 (전용 창) v{__version__}")
         root.configure(bg=PAGE)
         screen_w, screen_h = root.winfo_screenwidth(), root.winfo_screenheight()
         root.geometry(f"{min(int(1180 * self.px), screen_w - 40)}x{min(int(820 * self.px), screen_h - 80)}+10+10")
@@ -322,6 +326,7 @@ class App:
     def crash(self, kind, value, trace):
         """창 모드에서는 오류가 보이지 않고 이전 값이 남을 수 있으므로, 화면 전체를 덮는다."""
         self.crashed = True
+        app_paths.log(self.data_dir, "오류:\n" + "".join(traceback.format_exception(kind, value, trace)))
         cover = tk.Frame(self.root, bg="white", highlightbackground=RED, highlightthickness=6)
         cover.place(x=0, y=0, relwidth=1, relheight=1)
         Wrap(cover, text=CRASH_TEXT, bg="white", fg=RED, font=F_VERDICT).pack(fill="x", padx=30, pady=(30, 10))
@@ -925,7 +930,10 @@ def main():
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         pass
+    data = app_paths.setup(build_viewer.HERE)
+    app_paths.log(data, f"시작 (프로그램 폴더 {build_viewer.HERE})")
     root = tk.Tk()
+    App.data_dir = data
     app = App(root, Source(sys.argv[1] if len(sys.argv) > 1 else None))
     root.after(100, app.start)
     root.mainloop()

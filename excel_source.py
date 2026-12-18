@@ -5,7 +5,8 @@ import re, threading, time
 from pathlib import Path
 import build_viewer as bv
 
-LAST = bv.HERE / "마지막_엑셀.txt"  # 마지막에 선택한 엑셀 경로
+DATA = None  # 데이터 폴더(app_paths.setup이 정한다). None이면 프로그램 폴더
+LAST = bv.HERE / "마지막_엑셀.txt"  # 마지막에 선택한 엑셀 경로(exe로 실행하면 데이터 폴더 안)
 # 원본 이름, 또는 가져오기로 저장한 '원본이름_날짜_시각(_번호).xlsx'
 VERSION_NAME = re.compile(re.escape(bv.SRC.stem) + r"(?:_(\d{8}_\d{6})(?:_(\d+))?)?\.(?:xlsx|xlsm)", re.IGNORECASE)
 READING = "✖ 엑셀을 다시 읽는 중입니다. 읽기가 끝날 때까지 결과를 사용할 수 없습니다."
@@ -22,10 +23,10 @@ def read_last():
 def latest_excel():
     """exe 폴더와 마지막으로 쓴 엑셀의 폴더에서, 파일 이름의 저장 시각이 가장 최근인 정량 엑셀.
     수정 시각은 쓰지 않는다(예전 파일을 열어 저장하면 최신처럼 보이기 때문). 없으면 None."""
-    folders = [bv.HERE]
+    folders = ([DATA] if DATA else []) + [bv.HERE]
     last = read_last()
     try:
-        if last and last.parent.is_dir() and last.parent.resolve() != bv.HERE:
+        if last and last.parent.is_dir() and last.parent.resolve() not in [f.resolve() for f in folders]:
             folders.append(last.parent)
     except OSError:
         pass
@@ -35,7 +36,7 @@ def latest_excel():
             for f in folder.iterdir():
                 m = VERSION_NAME.fullmatch(f.name)  # Excel 잠금 파일(~$...)과 임시 파일은 제외된다
                 if m and f.is_file():
-                    found.append(((m.group(1) or "", int(m.group(2) or 1), folder == bv.HERE), f))
+                    found.append(((m.group(1) or "", int(m.group(2) or 1), folder == (DATA or bv.HERE)), f))
         except OSError:
             pass
     return max(found, key=lambda x: x[0])[1] if found else None
@@ -71,7 +72,7 @@ class Source:
 
     def _in_program_folder(self):
         try:
-            return self.path.parent.resolve() == bv.HERE
+            return self.path.parent.resolve() in (bv.HERE, DATA.resolve() if DATA else bv.HERE)
         except OSError:
             return False
 

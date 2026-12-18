@@ -451,13 +451,27 @@ def record_blocked_rows(path, original_bytes):
     return added
 
 
+OUT_DIR = None      # 설정하면, 기준 엑셀이 프로그램 폴더 안에 있을 때 새 엑셀을 이 폴더에 저장한다(app_paths.setup)
+PROGRAM_DIR = None
+
+
+def _out_folder(base_path):
+    try:
+        if OUT_DIR is not None and PROGRAM_DIR is not None and base_path.parent.resolve() == PROGRAM_DIR.resolve():
+            return Path(OUT_DIR)
+    except OSError:
+        pass
+    return base_path.parent
+
+
 def output_path(base_path):
     base_path = Path(base_path)
+    folder = _out_folder(base_path)
     stem = re.sub(r"(_\d{8}_\d{6}(_\d+)?)$", "", base_path.stem)
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    out, n = base_path.with_name(f"{stem}_{stamp}.xlsx"), 2
+    out, n = folder / f"{stem}_{stamp}.xlsx", 2
     while out.exists():
-        out, n = base_path.with_name(f"{stem}_{stamp}_{n}.xlsx"), n + 1
+        out, n = folder / f"{stem}_{stamp}_{n}.xlsx", n + 1
     return out
 
 
