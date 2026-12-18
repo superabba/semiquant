@@ -28,6 +28,9 @@ def main():
     for f in inputs:
         if not f.is_file():
             sys.exit(f"필요한 파일이 없습니다: {f}")
+    start_data = sorted((ROOT / "release_files").glob("Antipsychotics_GJ_SemiQuant_MODI_????????_??????.xlsx"))
+    if not start_data:  # 시작 데이터(가져오기로 저장한 최신 엑셀)가 없으면 양식만 있는 140개 약물 상태로 시작하게 된다
+        sys.exit("release_files에 시작 데이터(Antipsychotics_GJ_SemiQuant_MODI_날짜_시각.xlsx)가 없습니다.")
     changelog = inputs[1].read_text(encoding="utf-8-sig")
     if not re.search(rf"^v{re.escape(__version__)}\b", changelog, re.MULTILINE):
         sys.exit(f"release_files\\CHANGELOG.txt에 v{__version__} 항목(줄 처음이 v{__version__})이 없습니다. 먼저 적으십시오.")
@@ -47,6 +50,7 @@ def main():
         stage = work / "stage" / NAME
         shutil.copytree(built, stage)
         shutil.copy2(inputs[0], stage)
+        shutil.copy2(start_data[-1], stage)  # 가장 최신 시작 데이터. 프로그램은 이름의 날짜가 가장 늦은 파일을 읽는다
         for f in inputs[1:]:
             shutil.copy2(f, stage)
         zip_stage = work / f"{NAME}.zip"
