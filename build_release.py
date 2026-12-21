@@ -31,8 +31,10 @@ def main():
     import excel_source  # 프로그램이 인식하는 이름 규칙과 같은 기준으로 시작 데이터를 고른다
     start_data = sorted((f for f in (ROOT / "release_files").iterdir() if f.is_file() and (excel_source.version_key(f) or ("",))[0]),
                         key=excel_source.version_key)
+    if len(start_data) > 1 and excel_source.version_key(start_data[-1]) == excel_source.version_key(start_data[-2]):
+        sys.exit(f"가장 최신 시작 데이터가 둘 이상입니다(날짜·번호가 같음): {start_data[-2].name}, {start_data[-1].name}")
     if not start_data:  # 시작 데이터(가져오기로 저장한 최신 엑셀)가 없으면 양식만 있는 140개 약물 상태로 시작하게 된다
-        sys.exit("release_files에 시작 데이터(Antipsychotics_GJ_SemiQuant_MODI_날짜_시각.xlsx)가 없습니다.")
+        sys.exit("release_files에 시작 데이터(Antipsychotics_GJ_SemiQuant_MODI_날짜_시각.xlsx 또는 .xlsm)가 없습니다.")
     changelog = inputs[1].read_text(encoding="utf-8-sig")
     if not re.search(rf"^v{re.escape(__version__)}\b", changelog, re.MULTILINE):
         sys.exit(f"release_files\\CHANGELOG.txt에 v{__version__} 항목(줄 처음이 v{__version__})이 없습니다. 먼저 적으십시오.")

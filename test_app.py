@@ -586,8 +586,54 @@ def main():
     for _ in range(20):
         app.root.update()
         time.sleep(0.02)
+    edge = app.page.canvas.winfo_rootx() + app.page.canvas.winfo_width()
     check("좁은 창에서도 검량점 바깥 표시와 설명이 보임", outside_shown() and app.tag.winfo_ismapped() and app.tag.winfo_width() > 40
           and app.outside_note.winfo_ismapped() and app.outside_note.winfo_width() >= 50)
+    check("좁은 창에서 참고 농도·단위·태그·설명이 화면 오른쪽 끝을 넘지 않음",
+          all(w.winfo_rootx() + w.winfo_width() <= edge for w in (app.result, app.unit, app.tag, app.outside_note)))
+    check("참고 농도 서식: 유한하지 않은 값은 –", vl.ref_fmt(float("nan")) == "–" and vl.ref_fmt(float("inf")) == "–")
+    # 시작 데이터 복사: 덮어쓰지 않고, 폴더를 읽을 수 없어도 시작을 막지 않는다
+    import app_paths
+    with tempfile.TemporaryDirectory() as prog_, tempfile.TemporaryDirectory() as data_:
+        prog_, data_ = Path(prog_), Path(data_)
+        name_ = "Antipsychotics_GJ_SemiQuant_MODI_20261128_170724.xlsx"
+        (prog_ / name_).write_text("start")
+        (data_ / "Antipsychotics_GJ_SemiQuant_MODI_20250101_000000.xlsx").write_text("mine")
+        app_paths.seed(prog_, data_)
+        check("시작 데이터 복사: 데이터 폴더에 이미 날짜 파일이 있으면 복사하지 않음", not (data_ / name_).exists())
+        (data_ / "Antipsychotics_GJ_SemiQuant_MODI_20250101_000000.xlsx").unlink()
+        old_ = data_ / f"{name_}.1.copying"
+        old_.write_text("x")
+        os.utime(old_, (time.time() - 7200, time.time() - 7200))
+        check("시작 데이터 복사: 비어 있으면 복사하고 오래된 임시 파일을 지움", app_paths.seed(prog_, data_) == ""
+              and (data_ / name_).read_text() == "start" and not old_.exists())
+        (data_ / name_).write_text("changed")
+        (data_ / name_).unlink()
+        real_rename = os.rename
+        def racing(src, dst):  # 복사하는 사이에 같은 이름의 파일이 생긴 경우
+            Path(dst).write_text("other")
+            return real_rename(src, dst)
+        os.rename = racing
+        try:
+            ok_ = app_paths.seed(prog_, data_) == "" and (data_ / name_).read_text() == "other" \
+                and not list(data_.glob("*.copying"))
+        finally:
+            os.rename = real_rename
+        check("시작 데이터 복사: 그 사이 생긴 같은 이름 파일은 덮어쓰지 않음", ok_)
+        (data_ / name_).unlink()
+        real_iter = Path.iterdir
+        def broken(self):
+            if self == data_:
+                raise PermissionError("목록 읽기 거부")
+            return real_iter(self)
+        Path.iterdir = broken
+        try:
+            msg_ = app_paths.seed(prog_, data_)
+        except Exception:
+            msg_ = None
+        finally:
+            Path.iterdir = real_iter
+        check("시작 데이터 복사: 데이터 폴더를 읽을 수 없어도 예외 없이 안내 문구", isinstance(msg_, str) and msg_.startswith("✖"))
     app.log_scale = False
 
     # 좁은 창에서도 지우기 버튼이 보이고, Enter 뒤의 입력은 이전 값에 이어 붙지 않는다

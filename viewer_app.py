@@ -959,20 +959,22 @@ class App:
             if on:
                 d = 8 * k
                 dil = self.model["dilution"]  # 그래프의 점은 검량선에서 구한 측정 농도이고, 최종 농도는 글자에 덧붙인다
-                final_text = self.model["outside"]["value"] if self.model["outside"] else vl.fmt(s["final"])  # 결과 줄과 같은 값
+                out = self.model["outside"]  # 검량점 바깥이면 결과 줄과 같은 서식(소수점 3자리)으로 적는다
+                final_text = out["value"] if out else vl.fmt(s["final"])
+                conc_text = vl.ref_fmt(s["conc"]) if out else vl.fmt(s["conc"])
                 diluted = (f" (희석배수 ×{vl.js_str(dil)}{'(기본값)' if self.model['dilutionDefault'] else ''} → "
                            f"{final_text} mg/L)") if dil not in (None, 1) and s["final"] is not None else ""
                 mark = canvas.create_polygon(x, y - d, x + d, y, x, y + d, x - d, y, fill=ink, outline=CARD,
                                              width=2 * k, tags="sample")
                 label = canvas.create_text(x + 12 * k, y + 18 * k, anchor="w", font=F_BOLD, fill=INK,
                                            text=f"{('⛔ 검량점 바깥 ' if outside else '⛔ 사용 불가 ') if unusable else ''}{'⚠ 임시 ' if it.get('custom') else ''}"
-                                                f"{vl.fmt(s['conc'])} mg/L{diluted}")
+                                                f"{conc_text} mg/L{diluted}")
                 x0, y0, x1, y1 = canvas.bbox(label)
                 if x1 > W - 4:  # 오른쪽 끝에서는 글자를 왼쪽에 둔다
                     canvas.move(label, (x - 12 * k) - x1, 0)
                 self.hover("sample", f"검체{(' (검량점 바깥)' if outside else ' (사용 불가)') if unusable else ''}{' (임시 검량선)' if it.get('custom') else ''}\n"
                                      f"Peak Ratio {vl.fmt(s['ratio'])}\n"
-                                     f"{'측정 ' if diluted else ''}계산 농도 {vl.fmt(s['conc'])} mg/L{diluted}")
+                                     f"{'측정 ' if diluted else ''}계산 농도 {conc_text} mg/L{diluted}")
 
 
 def main():

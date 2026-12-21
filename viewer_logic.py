@@ -589,7 +589,9 @@ def range_problem(it, s):
 
 
 def ref_fmt(v):
-    """참고 농도는 소수점 3자리까지. 0.001 미만인 양수는 0처럼 보이지 않게 '<0.001', 너무 큰 값은 지수 표기."""
+    """참고 농도는 소수점 3자리까지. 0보다 크고 0.0005 미만(3자리로 0이 되는 값)은 '<0.001', 1e9 이상은 지수 표기."""
+    if not math.isfinite(v):
+        return "–"
     if abs(v) >= 1e9:
         return f"{v:.3e}"
     return "<0.001" if 0 < v < 0.0005 else to_fixed(v, 3)
@@ -602,7 +604,7 @@ def outside_ref(bad, s, dil, dtag, it):
     if not rp or dil is None or s["final"] is None or bad != [rp[1]]:
         return None
     # 범위 판정은 희석 전 측정 농도 기준이므로, 희석했을 때는 측정 농도도 함께 적는다
-    mult = f"(측정 {fmt(s['conc'])} mg/L × 희석배수 {js_str(dil)}{dtag} 적용) · " if dil != 1 else ""
+    mult = f"(측정 농도 {ref_fmt(s['conc'])} mg/L × 희석배수 {js_str(dil)}{dtag} 적용) · " if dil != 1 else ""
     temp = "⚠ 임시 검량선(저장 안 됨) · " if it.get("custom") else ""
     value, note = ref_fmt(s["final"]), f"{temp}{mult}보고·판정에 사용 금지"
     return dict(side=rp[0], final=s["final"], conc=s["conc"], value=value, note=note,

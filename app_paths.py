@@ -4,7 +4,7 @@
 - 프로그램 폴더: exe, _internal, 정량 엑셀 양식, 사용법.txt, CHANGELOG.txt (엑셀 양식은 exe를 다시 빌드하지 않고 바꿔 넣을 수 있다)
 - 데이터 폴더: 기본 '문서\\검량선뷰어_데이터'. 환경변수 SEMIQUANT_DATA로 바꿀 수 있다.
 소스로 실행할 때(py viewer_app.py)는 예전처럼 소스 폴더를 그대로 쓴다."""
-import datetime, os, shutil, sys
+import datetime, os, shutil, sys, time
 from pathlib import Path
 from version import __version__
 
@@ -60,22 +60,29 @@ def seed(program_dir, data):
     이미 있으면 아무것도 하지 않으므로 사용자가 쌓은 파일을 덮어쓰지 않는다. 실패하면 화면에 알릴 문구를, 아니면 ""."""
     import excel_source
     tmp = None
+
+    def dated(folder):
+        return [f for f in Path(folder).iterdir() if f.is_file() and (excel_source.version_key(f) or ("",))[0]]
     try:
-        def dated(folder):
-            return [f for f in Path(folder).iterdir() if f.is_file()
-                    and (excel_source.version_key(f) or ("",))[0]]
+        for old in Path(data).glob("*.copying"):  # 중간에 끊겨 남은 임시 파일(한 시간이 지난 것)만 지운다
+            try:
+                if time.time() - old.stat().st_mtime > 3600:
+                    old.unlink()
+            except OSError:
+                pass
         if dated(data):
             return ""
         found = dated(program_dir)
         if found:
             newest = max(found, key=excel_source.version_key)
+            target = Path(data) / newest.name
             tmp = Path(data) / f"{newest.name}.{os.getpid()}.copying"  # 이름 규칙에 맞지 않는 실행별 임시 이름에 복사한 뒤 바꾼다
             shutil.copy2(newest, tmp)
-            target = Path(data) / newest.name
-            if target.exists():  # 그 사이 다른 실행이 이미 복사했거나 사용자가 같은 이름을 둔 경우: 덮어쓰지 않는다
+            try:
+                os.rename(tmp, target)  # 이미 같은 이름이 있으면 실패한다(덮어쓰지 않음)
+            except FileExistsError:
                 tmp.unlink()
                 return ""
-            os.replace(tmp, target)
             log(data, f"시작 데이터를 데이터 폴더로 복사: {newest.name}")
         return ""
     except Exception as e:
@@ -85,9 +92,11 @@ def seed(program_dir, data):
                 tmp.unlink()
         except OSError:
             pass
-        if any(excel_source.version_key(f) and f.is_file() and (excel_source.version_key(f) or ("",))[0]
-               for f in Path(data).iterdir()):  # 다른 실행이 이미 복사했으면 알릴 필요가 없다
-            return ""
+        try:  # 다른 실행이 이미 복사했으면 알릴 필요가 없다
+            if dated(data):
+                return ""
+        except OSError:
+            pass
         return f"✖ 시작 데이터를 데이터 폴더({data})로 복사하지 못했습니다(원인: {e}). 복사되기 전까지는 프로그램 폴더의 엑셀이 쓰일 수 있습니다."
 
 
