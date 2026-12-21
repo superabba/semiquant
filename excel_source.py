@@ -13,6 +13,12 @@ READING = "✖ 엑셀을 다시 읽는 중입니다. 읽기가 끝날 때까지 
 RETRY_SECONDS = 3
 
 
+def version_key(path):
+    """파일 이름의 (날짜·시각, 번호). 날짜가 없는 원본 이름은 ("", 1). 최신 파일 선택에 같이 쓴다."""
+    m = VERSION_NAME.fullmatch(Path(path).name)
+    return (m.group(1) or "", int(m.group(2) or 1)) if m else None
+
+
 def read_last():
     try:
         return Path(LAST.read_text(encoding="utf-8").strip())

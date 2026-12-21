@@ -533,26 +533,43 @@ def main():
             app.state.areas[app.model["name"]] = area
             app.render_one()
     check("극단적인 숫자를 넣어도 오류 없이 사용 불가", not app.crashed and app.result.cget("text") in ("⛔ 사용 불가", "⛔ 검량점 바깥"))
-    # 검량점 바깥: 표시가 바뀌고 희석배수(기본 ×2)를 곱한 참고 농도가 옆에 보인다. 결과·판정은 막혀 있다
-    app.state.is_map[vl.is_key(app.model["curve"])] = "1"
-    app.state.areas[app.model["name"]] = "3e30"
+    # 검량점 바깥: 표시가 바뀌고 희석배수(기본 ×2)를 곱한 참고 농도(소수점 3자리)가 옆에 보인다. 결과·판정은 막혀 있다
+    cur = app.model["curve"]
+    key, name = vl.is_key(cur), app.model["name"]
+    lo, hi = vl.judge_range(cur)
+    app.state.is_map[key] = "1"
+    app.state.areas[name] = repr(cur["icpt"] + cur["slope"] * hi * 3)  # 상한의 3배 농도가 되는 면적
     app.render_one()
     note, m = app.result_note.cget("text"), app.model
-    check("검량점 바깥(높음): 표시와 참고 농도(희석배수 ×2 기본값)", app.result.cget("text") == "⛔ 검량점 바깥"
-          and m["outside"] and m["outside"]["side"] == "above" and "참고용" in note and "희석배수 2(기본값)" in note
-          and vl.fmt(m["sample"]["final"]) in note and m["sample"]["final"] == vl.round15(m["sample"]["conc"] * 2)
-          and m["verdict"].startswith("⛔") and bool(m["problems"]))
-    app.state.areas[app.model["name"]] = "1e-9"
+    final = m["sample"]["final"] if m["sample"] else None
+    check("검량점 바깥(높음): 표시와 참고 농도(희석배수 ×2 기본값, 소수점 3자리)", app.result.cget("text") == "⛔ 검량점 바깥"
+          and m["outside"] and m["outside"]["side"] == "above" and "희석배수 ×2(기본값)" in note
+          and f"참고용 {vl.to_fixed(final, 3)} mg/L" in note and final == vl.round15(m["sample"]["conc"] * 2)
+          and m["verdict"].startswith("⛔") and bool(m["problems"]) and m["concForRef"] is None
+          and all(t["state"] == "판정 보류" for t in m["tiles"] if t["state"] != "자료 없음"))
+    app.state.areas[name] = repr(cur["icpt"] + cur["slope"] * lo * 0.5)  # 하한의 절반 농도가 되는 면적
     app.render_one()
     m = app.model
-    check("검량점 바깥(낮음 또는 0 이하): 낮으면 참고 농도, 0 이하면 사용 불가",
-          (m["outside"] and m["outside"]["side"] == "below" and app.result.cget("text") == "⛔ 검량점 바깥")
-          or (not m["outside"] and app.result.cget("text") == "⛔ 사용 불가"))
-    app.state.areas[app.model["name"]] = "3e30"
-    app.state.is_map[vl.is_key(app.model["curve"])] = "0"
+    positive = cur["icpt"] + cur["slope"] * lo * 0.5 > 0
+    check("검량점 바깥(낮음): 하한 미만이면 참고 농도(양수 면적일 때)", not positive or (
+        m["outside"] and m["outside"]["side"] == "below" and app.result.cget("text") == "⛔ 검량점 바깥"))
+    # 범위 밖 사유가 실제로 있으면서 다른 사유가 함께 있으면 사용 불가
+    app.state.areas[name] = repr(cur["icpt"] + cur["slope"] * hi * 3)
+    app.state.stale = excel_source.READING
     app.render_one()
-    check("다른 사유가 함께 있으면 검량점 바깥이 아니라 사용 불가", app.model["outside"] is None
-          and app.result.cget("text") == "⛔ 사용 불가")
+    m = app.model
+    check("다른 사유(읽는 중)가 함께 있으면 검량점 바깥이 아니라 사용 불가", any(b.startswith("판정 구간 상한") for b in m["problems"])
+          and len(m["problems"]) > 1 and m["outside"] is None and app.result.cget("text") == "⛔ 사용 불가")
+    app.state.stale = ""
+    app.state.is_map[key] = "0"
+    app.render_one()
+    check("IS가 0이면 사용 불가", app.model["outside"] is None and app.result.cget("text") == "⛔ 사용 불가")
+    app.state.dilution = "1"
+    app.state.is_map[key] = "1"
+    app.render_one()
+    check("희석배수 1이면 배수 문구 없이 참고 농도", app.model["outside"] is not None
+          and "희석배수" not in app.model["outside"]["text"] and app.result.cget("text") == "⛔ 검량점 바깥")
+    app.state.dilution = vl.DEFAULT_DILUTION
     app.log_scale = False
 
     # 좁은 창에서도 지우기 버튼이 보이고, Enter 뒤의 입력은 이전 값에 이어 붙지 않는다

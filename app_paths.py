@@ -57,21 +57,31 @@ def log(data, text):
 
 def seed(program_dir, data):
     """데이터 폴더에 날짜가 붙은 엑셀이 하나도 없으면, 프로그램 폴더에 함께 들어 있는 가장 최신 시작 데이터를 복사한다.
-    이미 있으면 아무것도 하지 않으므로 사용자가 쌓은 파일을 덮어쓰지 않는다."""
+    이미 있으면 아무것도 하지 않으므로 사용자가 쌓은 파일을 덮어쓰지 않는다. 실패하면 화면에 알릴 문구를, 아니면 ""."""
     import excel_source
+    tmp = None
     try:
         def dated(folder):
             return [f for f in Path(folder).iterdir() if f.is_file()
-                    and (m := excel_source.VERSION_NAME.fullmatch(f.name)) and m.group(1)]
+                    and (excel_source.version_key(f) or ("",))[0]]
         if dated(data):
-            return
+            return ""
         found = dated(program_dir)
         if found:
-            newest = max(found, key=lambda f: f.name)
-            shutil.copy2(newest, Path(data) / newest.name)
+            newest = max(found, key=excel_source.version_key)
+            tmp = Path(data) / (newest.name + ".copying")  # 이름 규칙에 맞지 않는 임시 이름에 복사한 뒤 바꾼다
+            shutil.copy2(newest, tmp)
+            os.replace(tmp, Path(data) / newest.name)
             log(data, f"시작 데이터를 데이터 폴더로 복사: {newest.name}")
+        return ""
     except Exception as e:
         log(data, f"시작 데이터 복사 실패: {e}")
+        try:
+            if tmp is not None:
+                tmp.unlink()
+        except OSError:
+            pass
+        return (f"✖ 시작 데이터를 데이터 폴더({data})로 복사하지 못했습니다. 지금은 프로그램 폴더의 엑셀을 읽습니다. 원인: {e}")
 
 
 def setup(program_dir):
@@ -97,9 +107,9 @@ def setup(program_dir):
         except Exception:
             pass
         return None, problem
-    seed(program_dir, data)
+    seed_problem = seed(program_dir, data)
     excel_source.DATA = data
     excel_source.LAST = data / "마지막_엑셀.txt"
     importer.OUT_DIR = data
     importer.PROGRAM_DIR = Path(program_dir)
-    return data, ""
+    return data, seed_problem
