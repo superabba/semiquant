@@ -551,6 +551,12 @@ def main():
           and m["outside"] and m["outside"]["side"] == "above" and "희석배수 2(기본값)" in note and "측정 " in note and final == vl.round15(m["sample"]["conc"] * 2)
           and m["verdict"].startswith("⛔") and bool(m["problems"]) and m["concForRef"] is None
           and all(t["state"] == "판정 보류" for t in m["tiles"] if t["state"] != "자료 없음"))
+    def chart_texts():
+        return [app.chart.itemcget(i, "text") for i in app.chart.find_all() if app.chart.type(i) == "text"]
+    conc_ = m["sample"]["conc"]
+    lab = [t for t in chart_texts() if "검량점 바깥" in t]
+    check("그래프 라벨(희석배수 2): 측정값은 소수점 3자리, 희석값은 결과 줄과 같음", len(lab) == 1
+          and f"{vl.ref_fmt(conc_)} mg/L" in lab[0] and f"→ {m['outside']['value']} mg/L" in lab[0])
     app.state.areas[name] = repr(cur["icpt"] + cur["slope"] * lo * 0.5)  # 하한의 절반 농도가 되는 면적
     app.render_one()
     m = app.model
@@ -574,6 +580,9 @@ def main():
     app.render_one()
     check("희석배수 1이면 배수 문구 없이 참고 농도", app.model["outside"] is not None
           and "희석배수" not in app.model["outside"]["text"] and outside_shown())
+    lab1 = [t for t in chart_texts() if "검량점 바깥" in t]
+    check("그래프 라벨(희석배수 1): 결과 줄과 같은 서식, 희석 문구 없음", len(lab1) == 1
+          and f"{app.model['outside']['value']} mg/L" in lab1[0] and "희석배수" not in lab1[0])
     app.state.dilution = vl.DEFAULT_DILUTION
     check("참고 농도 서식: 작은 양수는 <0.001, 소수점 3자리, 큰 값은 지수 표기",
           vl.ref_fmt(0.0002) == "<0.001" and vl.ref_fmt(0.0005) == "0.001" and vl.ref_fmt(4.1276) == "4.128"
@@ -599,15 +608,25 @@ def main():
         name_ = "Antipsychotics_GJ_SemiQuant_MODI_20261128_170724.xlsx"
         (prog_ / name_).write_text("start")
         (data_ / "Antipsychotics_GJ_SemiQuant_MODI_20250101_000000.xlsx").write_text("mine")
-        app_paths.seed(prog_, data_)
-        check("시작 데이터 복사: 데이터 폴더에 이미 날짜 파일이 있으면 복사하지 않음", not (data_ / name_).exists())
+        r_ = app_paths.seed(prog_, data_)
+        check("시작 데이터 복사: 데이터 폴더에 이미 날짜 파일이 있으면 복사하지 않음", r_ == "" and not (data_ / name_).exists())
         (data_ / "Antipsychotics_GJ_SemiQuant_MODI_20250101_000000.xlsx").unlink()
         old_ = data_ / f"{name_}.1.copying"
+        other_ = data_ / "backup.copying"
         old_.write_text("x")
-        os.utime(old_, (time.time() - 7200, time.time() - 7200))
-        check("시작 데이터 복사: 비어 있으면 복사하고 오래된 임시 파일을 지움", app_paths.seed(prog_, data_) == ""
-              and (data_ / name_).read_text() == "start" and not old_.exists())
-        (data_ / name_).write_text("changed")
+        other_.write_text("x")
+        real_time = app_paths.time.time
+        app_paths.time.time = lambda: real_time() + 7200  # 두 시간 뒤인 것처럼 본다
+        try:
+            r_ = app_paths.seed(prog_, data_)
+        finally:
+            app_paths.time.time = real_time
+        check("시작 데이터 복사: 비어 있으면 복사하고, 이 프로그램의 오래된 임시 파일만 지움(다른 .copying은 남김)",
+              r_ == "" and (data_ / name_).read_text() == "start" and not old_.exists() and other_.exists())
+        check("시작 데이터 복사: 원본의 수정 시각을 이어받아도 방금 만든 임시 파일은 지우지 않음", (lambda f: (
+            f.write_text("x"), os.utime(f, (1e9, 1e9)), app_paths.seed(prog_, data_), f.exists())[-1])(data_ / f"{name_}.2.copying"))
+        for f_ in data_.glob("*.copying"):
+            f_.unlink()
         (data_ / name_).unlink()
         real_rename = os.rename
         def racing(src, dst):  # 복사하는 사이에 같은 이름의 파일이 생긴 경우
