@@ -599,10 +599,11 @@ def outside_ref(bad, s, dil, dtag, it):
     rp = range_problem(it, s)
     if not rp or dil is None or s["final"] is None or bad != [rp[1]]:
         return None
-    mult = f" (희석배수 ×{js_str(dil)}{dtag} 적용)" if dil != 1 else ""
+    mult = f"(희석배수 ×{js_str(dil)}{dtag} 적용) · " if dil != 1 else ""
     temp = "⚠ 임시 검량선(저장 안 됨) · " if it.get("custom") else ""
-    return dict(side=rp[0], final=s["final"], conc=s["conc"],
-                text=f"{temp}참고용 {ref_fmt(s['final'])} mg/L{mult} · 보고·판정에 사용 금지")
+    value, note = ref_fmt(s["final"]), f"{temp}{mult}보고·판정에 사용 금지"
+    return dict(side=rp[0], final=s["final"], conc=s["conc"], value=value, note=note,
+                text=f"참고용 {value} mg/L · ⛔ 검량점 바깥 · {note}")
 
 
 def problems(st, it):

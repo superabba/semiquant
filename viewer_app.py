@@ -254,6 +254,7 @@ class App:
         self.result = tk.Label(result, bg=CARD, fg=INK, font=F_BIG, anchor="w")
         self.result.pack(side="left")
         self.unit = tk.Label(result, text="mg/L", bg=CARD, fg=INK2, font=F)
+        self.tag = tk.Label(result, text="⛔ 검량점 바깥", bg=CARD, fg=RED, font=F_VERDICT)  # 검량점 바깥일 때만 보인다
         self.result_note = Wrap(result, fg=INK2, font=F_SMALL)
         self.result_note.pack(side="right", fill="x", expand=True, padx=(12, 0))
         self.cleared_box = tk.Frame(box, bg=AMBER)  # Peak Area를 지웠을 때만 보인다
@@ -721,12 +722,21 @@ class App:
         # 확인하지 않은 기본값이거나 되돌린 직후이면 희석배수 칸을 눈에 띄게 한다
         self.dilution_entry.config(bg="#fff1c2" if m["dilutionDefault"] or self.state.dilution_reset else "white")
         out = m["outside"]
-        self.result.config(text="⛔ 검량점 바깥" if out else m["result"], fg=RED if bad else ORANGE if m["custom"] else INK)
-        if bad:
-            self.unit.pack_forget()
-        else:
+        if out:  # 검량점 바깥: 참고 농도를 줄 맨 앞에 결과 글씨 그대로, 빨간색으로 보여준다
+            self.result.config(text=f"참고용 {out['value']}", fg=RED)
+            self.unit.config(fg=RED)
             self.unit.pack(side="left", padx=(6, 0), after=self.result)
-        self.result_note.config(text=out["text"] if out else m["resultNote"])
+            self.tag.pack(side="left", padx=(14, 0), after=self.unit)
+            self.result_note.config(text=out["note"])
+        else:
+            self.result.config(text=m["result"], fg=RED if bad else ORANGE if m["custom"] else INK)
+            self.unit.config(fg=INK2)
+            self.tag.pack_forget()
+            if bad:
+                self.unit.pack_forget()
+            else:
+                self.unit.pack(side="left", padx=(6, 0), after=self.result)
+            self.result_note.config(text=m["resultNote"])
         note = vl.cleared_note(self.state, m["name"])
         if note:
             self.cleared_label.config(text=note)
