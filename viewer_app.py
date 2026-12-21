@@ -254,7 +254,12 @@ class App:
         self.result = tk.Label(result, bg=CARD, fg=INK, font=F_BIG, anchor="w")
         self.result.pack(side="left")
         self.unit = tk.Label(result, text="mg/L", bg=CARD, fg=INK2, font=F)
-        self.tag = tk.Label(result, text="⛔ 검량점 바깥", bg=CARD, fg=RED, font=F_VERDICT)  # 검량점 바깥일 때만 보인다
+        # 검량점 바깥일 때만 보이는 둘째 줄(좁은 창에서도 잘리지 않게 줄바꿈): '⛔ 검량점 바깥' + 설명
+        self.result2 = tk.Frame(box, bg=CARD)
+        self.tag = tk.Label(self.result2, text="⛔ 검량점 바깥", bg=CARD, fg=RED, font=F_VERDICT)
+        self.tag.pack(side="left", anchor="n")
+        self.outside_note = Wrap(self.result2, fg=INK2, font=F_SMALL)
+        self.outside_note.pack(side="left", fill="x", expand=True, padx=(10, 0))
         self.result_note = Wrap(result, fg=INK2, font=F_SMALL)
         self.result_note.pack(side="right", fill="x", expand=True, padx=(12, 0))
         self.cleared_box = tk.Frame(box, bg=AMBER)  # Peak Area를 지웠을 때만 보인다
@@ -726,12 +731,13 @@ class App:
             self.result.config(text=f"참고용 {out['value']}", fg=RED)
             self.unit.config(fg=RED)
             self.unit.pack(side="left", padx=(6, 0), after=self.result)
-            self.tag.pack(side="left", padx=(14, 0), after=self.unit)
-            self.result_note.config(text=out["note"])
+            self.result_note.config(text="")
+            self.outside_note.config(text=out["note"])
+            self.result2.pack(fill="x", pady=(2, 0), after=self.result.master)
         else:
             self.result.config(text=m["result"], fg=RED if bad else ORANGE if m["custom"] else INK)
             self.unit.config(fg=INK2)
-            self.tag.pack_forget()
+            self.result2.pack_forget()
             if bad:
                 self.unit.pack_forget()
             else:
@@ -953,8 +959,9 @@ class App:
             if on:
                 d = 8 * k
                 dil = self.model["dilution"]  # 그래프의 점은 검량선에서 구한 측정 농도이고, 최종 농도는 글자에 덧붙인다
+                final_text = self.model["outside"]["value"] if self.model["outside"] else vl.fmt(s["final"])  # 결과 줄과 같은 값
                 diluted = (f" (희석배수 ×{vl.js_str(dil)}{'(기본값)' if self.model['dilutionDefault'] else ''} → "
-                           f"{vl.fmt(s['final'])} mg/L)") if dil not in (None, 1) and s["final"] is not None else ""
+                           f"{final_text} mg/L)") if dil not in (None, 1) and s["final"] is not None else ""
                 mark = canvas.create_polygon(x, y - d, x + d, y, x, y + d, x - d, y, fill=ink, outline=CARD,
                                              width=2 * k, tags="sample")
                 label = canvas.create_text(x + 12 * k, y + 18 * k, anchor="w", font=F_BOLD, fill=INK,

@@ -69,9 +69,13 @@ def seed(program_dir, data):
         found = dated(program_dir)
         if found:
             newest = max(found, key=excel_source.version_key)
-            tmp = Path(data) / (newest.name + ".copying")  # 이름 규칙에 맞지 않는 임시 이름에 복사한 뒤 바꾼다
+            tmp = Path(data) / f"{newest.name}.{os.getpid()}.copying"  # 이름 규칙에 맞지 않는 실행별 임시 이름에 복사한 뒤 바꾼다
             shutil.copy2(newest, tmp)
-            os.replace(tmp, Path(data) / newest.name)
+            target = Path(data) / newest.name
+            if target.exists():  # 그 사이 다른 실행이 이미 복사했거나 사용자가 같은 이름을 둔 경우: 덮어쓰지 않는다
+                tmp.unlink()
+                return ""
+            os.replace(tmp, target)
             log(data, f"시작 데이터를 데이터 폴더로 복사: {newest.name}")
         return ""
     except Exception as e:
@@ -81,7 +85,10 @@ def seed(program_dir, data):
                 tmp.unlink()
         except OSError:
             pass
-        return (f"✖ 시작 데이터를 데이터 폴더({data})로 복사하지 못했습니다. 지금은 프로그램 폴더의 엑셀을 읽습니다. 원인: {e}")
+        if any(excel_source.version_key(f) and f.is_file() and (excel_source.version_key(f) or ("",))[0]
+               for f in Path(data).iterdir()):  # 다른 실행이 이미 복사했으면 알릴 필요가 없다
+            return ""
+        return f"✖ 시작 데이터를 데이터 폴더({data})로 복사하지 못했습니다(원인: {e}). 복사되기 전까지는 프로그램 폴더의 엑셀이 쓰일 수 있습니다."
 
 
 def setup(program_dir):
@@ -94,7 +101,7 @@ def setup(program_dir):
         if data is None:
             return None, ""
         (data / "logs").mkdir(parents=True, exist_ok=True)
-        probe = data / ".write_test"  # 폴더가 있어도 쓸 수 있는지 실제로 확인한다
+        probe = data / f".write_test.{os.getpid()}"  # 폴더가 있어도 쓸 수 있는지 실제로 확인한다
         probe.write_text("ok", encoding="utf-8")
         probe.unlink()
     except Exception as e:

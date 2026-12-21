@@ -534,7 +534,7 @@ def main():
             app.render_one()
     check("극단적인 숫자를 넣어도 오류 없이 사용 불가", not app.crashed and (app.result.cget("text") == "⛔ 사용 불가" or app.result.cget("text").startswith("참고용 ")))
     def outside_shown():  # 결과 줄 맨 앞에 참고 농도, 뒤에 '⛔ 검량점 바깥'이 보이는가
-        return app.result.cget("text").startswith("참고용 ") and app.tag.winfo_manager() == "pack" \
+        return app.result.cget("text").startswith("참고용 ") and app.result2.winfo_manager() == "pack" \
             and app.tag.cget("text") == "⛔ 검량점 바깥"
     # 검량점 바깥: 표시가 바뀌고 희석배수(기본 ×2)를 곱한 참고 농도(소수점 3자리)가 옆에 보인다. 결과·판정은 막혀 있다
     cur = app.model["curve"]
@@ -543,12 +543,12 @@ def main():
     app.state.is_map[key] = "1"
     app.state.areas[name] = repr(cur["icpt"] + cur["slope"] * hi * 3)  # 상한의 3배 농도가 되는 면적
     app.render_one()
-    note, m = app.result_note.cget("text"), app.model
+    note, m = app.outside_note.cget("text"), app.model
     final = m["sample"]["final"] if m["sample"] else None
     check("검량점 바깥(높음): 참고 농도를 결과 글씨로, 빨간색, 맨 앞(희석배수 ×2 기본값, 소수점 3자리)", outside_shown()
           and app.result.cget("text") == f"참고용 {vl.to_fixed(final, 3)}" and app.result.cget("fg") == viewer_app.RED
           and "24" in str(app.result.cget("font")) and "bold" in str(app.result.cget("font")) and app.unit.winfo_manager() == "pack"
-          and m["outside"] and m["outside"]["side"] == "above" and "희석배수 ×2(기본값)" in note and final == vl.round15(m["sample"]["conc"] * 2)
+          and m["outside"] and m["outside"]["side"] == "above" and "희석배수 2(기본값)" in note and "측정 " in note and final == vl.round15(m["sample"]["conc"] * 2)
           and m["verdict"].startswith("⛔") and bool(m["problems"]) and m["concForRef"] is None
           and all(t["state"] == "판정 보류" for t in m["tiles"] if t["state"] != "자료 없음"))
     app.state.areas[name] = repr(cur["icpt"] + cur["slope"] * lo * 0.5)  # 하한의 절반 농도가 되는 면적
@@ -568,13 +568,26 @@ def main():
     app.state.is_map[key] = "0"
     app.render_one()
     check("IS가 0이면 사용 불가", app.model["outside"] is None and app.result.cget("text") == "⛔ 사용 불가"
-          and app.tag.winfo_manager() == "")
+          and app.result2.winfo_manager() == "")
     app.state.dilution = "1"
     app.state.is_map[key] = "1"
     app.render_one()
     check("희석배수 1이면 배수 문구 없이 참고 농도", app.model["outside"] is not None
           and "희석배수" not in app.model["outside"]["text"] and outside_shown())
     app.state.dilution = vl.DEFAULT_DILUTION
+    check("참고 농도 서식: 작은 양수는 <0.001, 소수점 3자리, 큰 값은 지수 표기",
+          vl.ref_fmt(0.0002) == "<0.001" and vl.ref_fmt(0.0005) == "0.001" and vl.ref_fmt(4.1276) == "4.128"
+          and vl.ref_fmt(1.5e12) == "1.500e+12" and vl.ref_fmt(0) == "0.000")
+    # 좁은 창에서도 '검량점 바깥'과 설명이 보인다
+    app.state.is_map[key] = "1"
+    app.state.areas[name] = repr(cur["icpt"] + cur["slope"] * 1e8)
+    app.root.geometry(f"{int(820 * app.px)}x{int(480 * app.px)}")
+    app.render_one()
+    for _ in range(20):
+        app.root.update()
+        time.sleep(0.02)
+    check("좁은 창에서도 검량점 바깥 표시와 설명이 보임", outside_shown() and app.tag.winfo_ismapped() and app.tag.winfo_width() > 40
+          and app.outside_note.winfo_ismapped() and app.outside_note.winfo_width() >= 50)
     app.log_scale = False
 
     # 좁은 창에서도 지우기 버튼이 보이고, Enter 뒤의 입력은 이전 값에 이어 붙지 않는다

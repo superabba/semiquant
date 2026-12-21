@@ -29,7 +29,7 @@ def main():
         if not f.is_file():
             sys.exit(f"필요한 파일이 없습니다: {f}")
     import excel_source  # 프로그램이 인식하는 이름 규칙과 같은 기준으로 시작 데이터를 고른다
-    start_data = sorted((f for f in (ROOT / "release_files").glob("*.xlsx") if (excel_source.version_key(f) or ("",))[0]),
+    start_data = sorted((f for f in (ROOT / "release_files").iterdir() if f.is_file() and (excel_source.version_key(f) or ("",))[0]),
                         key=excel_source.version_key)
     if not start_data:  # 시작 데이터(가져오기로 저장한 최신 엑셀)가 없으면 양식만 있는 140개 약물 상태로 시작하게 된다
         sys.exit("release_files에 시작 데이터(Antipsychotics_GJ_SemiQuant_MODI_날짜_시각.xlsx)가 없습니다.")
