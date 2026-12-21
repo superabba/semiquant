@@ -295,7 +295,7 @@ class App:
         self.ref_source.pack(fill="x")
         Wrap(box, fg=INK2, font=F_SMALL, text=(
             "범위는 Calibration_Final의 참고용 혈중농도(mg/L)이며 경계값은 범위에 포함합니다. '사용 불가'인 결과(입력 문제, "
-            "확인 필요 검량선, IS 불일치, 판정 구간 밖, 읽기 오류)는 판정하지 않습니다. 판정 구간은 Cal Range 표기와 계수의 "
+            "확인 필요 검량선, IS 불일치, 읽기 오류)와 '검량점 바깥'(판정 구간 밖)인 결과는 판정하지 않습니다. 판정 구간은 Cal Range 표기와 계수의 "
             "표준점 구간이 겹치는 부분입니다. 판정은 반정량 계산값을 숫자로 비교한 것입니다.")).pack(fill="x")
         self.ref_canvas.bind("<Configure>", lambda e: self.draw_ref())
 
@@ -720,12 +720,13 @@ class App:
             entry.config(highlightbackground=RED if invalid else AXIS, highlightcolor=RED if invalid else BLUE)
         # 확인하지 않은 기본값이거나 되돌린 직후이면 희석배수 칸을 눈에 띄게 한다
         self.dilution_entry.config(bg="#fff1c2" if m["dilutionDefault"] or self.state.dilution_reset else "white")
-        self.result.config(text=m["result"], fg=RED if bad else ORANGE if m["custom"] else INK)
+        out = m["outside"]
+        self.result.config(text="⛔ 검량점 바깥" if out else m["result"], fg=RED if bad else ORANGE if m["custom"] else INK)
         if bad:
             self.unit.pack_forget()
         else:
             self.unit.pack(side="left", padx=(6, 0), after=self.result)
-        self.result_note.config(text=m["resultNote"])
+        self.result_note.config(text=out["text"] if out else m["resultNote"])
         note = vl.cleared_note(self.state, m["name"])
         if note:
             self.cleared_label.config(text=note)
@@ -736,7 +737,8 @@ class App:
         for child in self.block_inner.winfo_children():
             child.destroy()
         if bad:
-            tk.Label(self.block_inner, text="⛔ 이 결과는 사용하지 마십시오", bg=CARD, fg=RED, font=(FAMILY, 14, "bold"),
+            tk.Label(self.block_inner, text="⛔ 검량점 바깥입니다. 참고용 값이며 사용하지 마십시오" if out
+                     else "⛔ 이 결과는 사용하지 마십시오", bg=CARD, fg=RED, font=(FAMILY, 14, "bold"),
                      anchor="w").pack(fill="x")
             for text in bad:
                 Wrap(self.block_inner, text=f"• {text}").pack(fill="x")
@@ -935,6 +937,7 @@ class App:
             on = math.isfinite(s["conc"]) and xmin <= s["conc"] <= xmax and s["conc"] > 0
             x = X(s["conc"]) if on else (L if s["conc"] <= xmin else W - R)
             unusable = bool(self.model["problems"])
+            outside = self.model["outside"] is not None
             ink = RED if unusable else ORANGE
             canvas.create_line(*([L, y, x, y] + ([x, H - B] if on else [])), fill=ink, width=2 * k, dash=(6, 4))
             if on:
@@ -945,12 +948,12 @@ class App:
                 mark = canvas.create_polygon(x, y - d, x + d, y, x, y + d, x - d, y, fill=ink, outline=CARD,
                                              width=2 * k, tags="sample")
                 label = canvas.create_text(x + 12 * k, y + 18 * k, anchor="w", font=F_BOLD, fill=INK,
-                                           text=f"{'⛔ 사용 불가 ' if unusable else ''}{'⚠ 임시 ' if it.get('custom') else ''}"
+                                           text=f"{('⛔ 검량점 바깥 ' if outside else '⛔ 사용 불가 ') if unusable else ''}{'⚠ 임시 ' if it.get('custom') else ''}"
                                                 f"{vl.fmt(s['conc'])} mg/L{diluted}")
                 x0, y0, x1, y1 = canvas.bbox(label)
                 if x1 > W - 4:  # 오른쪽 끝에서는 글자를 왼쪽에 둔다
                     canvas.move(label, (x - 12 * k) - x1, 0)
-                self.hover("sample", f"검체{' (사용 불가)' if unusable else ''}{' (임시 검량선)' if it.get('custom') else ''}\n"
+                self.hover("sample", f"검체{(' (검량점 바깥)' if outside else ' (사용 불가)') if unusable else ''}{' (임시 검량선)' if it.get('custom') else ''}\n"
                                      f"Peak Ratio {vl.fmt(s['ratio'])}\n"
                                      f"{'측정 ' if diluted else ''}계산 농도 {vl.fmt(s['conc'])} mg/L{diluted}")
 

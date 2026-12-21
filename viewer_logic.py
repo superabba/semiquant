@@ -575,6 +575,21 @@ def judge_range(it):
     return [lo, hi] if lo < hi else None
 
 
+RANGE_LOW, RANGE_HIGH = "판정 구간 하한 ", "판정 구간 상한 "
+
+
+def outside_ref(bad, s, dil, dtag):
+    """사용 불가 사유가 '검량 범위 밖'뿐일 때, 화면에 참고용으로 보여줄 농도. 아니면 None.
+    보고·판정에는 쓰지 않는다(결과 칸과 판정은 그대로 막혀 있다). 희석배수를 곱한 최종 농도를 쓴다."""
+    if not bad or not s or dil is None or s["final"] is None or not s["conc"] > 0:
+        return None
+    if not all(b.startswith((RANGE_LOW, RANGE_HIGH)) for b in bad):
+        return None
+    mult = f" × 희석배수 {js_str(dil)}{dtag}" if dil != 1 else ""
+    return dict(side="below" if bad[0].startswith(RANGE_LOW) else "above", final=s["final"], conc=s["conc"],
+                text=f"참고용 {fmt(s['final'])} mg/L (측정 {fmt(s['conc'])} mg/L{mult}) · 보고·판정에 사용 금지")
+
+
 def problems(st, it):
     """결과를 사용하면 안 되는 이유. 하나라도 있으면 농도와 판정을 결과로 보여주지 않는다."""
     out = []
@@ -624,9 +639,9 @@ def problems(st, it):
         if not s["conc"] > 0:
             out.append("계산 농도가 0 이하입니다 (Peak Ratio가 절편 이하). 이 검량선으로는 정량할 수 없습니다.")
         elif s["conc"] < r[0] * (1 - 1e-9):
-            out.append(f"판정 구간 하한 {js_str(r[0])} mg/L 미만입니다. 검량 범위 밖의 값입니다.")
+            out.append(f"{RANGE_LOW}{js_str(r[0])} mg/L 미만입니다. 검량 범위 밖의 값입니다.")
         elif s["conc"] > r[1] * (1 + 1e-9):
-            out.append(f"판정 구간 상한 {js_str(r[1])} mg/L 초과입니다. 고농도일 수 있으므로 "
+            out.append(f"{RANGE_HIGH}{js_str(r[1])} mg/L 초과입니다. 고농도일 수 있으므로 "
                        "실험실 절차(희석 재분석 등)로 확인하십시오.")
     return out
 
@@ -773,7 +788,7 @@ def view_model(st, drug):
         result=result, resultNote=note, blockCalc=block_calc, needsConfirm=bool(bad) and needs_confirm(st, it) and it["kind"] == st.is_pref,
         needsBothConfirm=can_confirm_both(st),
         flags=[("✖ 확인 필요" if f[0] == "bad" else "! 주의", f[1], f[0]) for f in it["flags"]],
-        otherNote=other_note, verdict=verdict, position=pos, tiles=tiles, concForRef=c,
+        otherNote=other_note, verdict=verdict, position=pos, tiles=tiles, concForRef=c, outside=outside_ref(bad, s, dil, dtag),
         refSource=f"참고농도 출처: {it['refSource']}" if it.get("refSource") else "",
         table=table_rows(it))
 

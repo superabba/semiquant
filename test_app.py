@@ -532,7 +532,27 @@ def main():
             app.state.is_map[vl.is_key(app.model["curve"])] = is_v
             app.state.areas[app.model["name"]] = area
             app.render_one()
-    check("극단적인 숫자를 넣어도 오류 없이 사용 불가", not app.crashed and app.result.cget("text") == "⛔ 사용 불가")
+    check("극단적인 숫자를 넣어도 오류 없이 사용 불가", not app.crashed and app.result.cget("text") in ("⛔ 사용 불가", "⛔ 검량점 바깥"))
+    # 검량점 바깥: 표시가 바뀌고 희석배수(기본 ×2)를 곱한 참고 농도가 옆에 보인다. 결과·판정은 막혀 있다
+    app.state.is_map[vl.is_key(app.model["curve"])] = "1"
+    app.state.areas[app.model["name"]] = "3e30"
+    app.render_one()
+    note, m = app.result_note.cget("text"), app.model
+    check("검량점 바깥(높음): 표시와 참고 농도(희석배수 ×2 기본값)", app.result.cget("text") == "⛔ 검량점 바깥"
+          and m["outside"] and m["outside"]["side"] == "above" and "참고용" in note and "희석배수 2(기본값)" in note
+          and vl.fmt(m["sample"]["final"]) in note and m["sample"]["final"] == vl.round15(m["sample"]["conc"] * 2)
+          and m["verdict"].startswith("⛔") and bool(m["problems"]))
+    app.state.areas[app.model["name"]] = "1e-9"
+    app.render_one()
+    m = app.model
+    check("검량점 바깥(낮음 또는 0 이하): 낮으면 참고 농도, 0 이하면 사용 불가",
+          (m["outside"] and m["outside"]["side"] == "below" and app.result.cget("text") == "⛔ 검량점 바깥")
+          or (not m["outside"] and app.result.cget("text") == "⛔ 사용 불가"))
+    app.state.areas[app.model["name"]] = "3e30"
+    app.state.is_map[vl.is_key(app.model["curve"])] = "0"
+    app.render_one()
+    check("다른 사유가 함께 있으면 검량점 바깥이 아니라 사용 불가", app.model["outside"] is None
+          and app.result.cget("text") == "⛔ 사용 불가")
     app.log_scale = False
 
     # 좁은 창에서도 지우기 버튼이 보이고, Enter 뒤의 입력은 이전 값에 이어 붙지 않는다
