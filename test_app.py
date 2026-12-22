@@ -631,14 +631,14 @@ def main():
         (data_ / name_).unlink()
         # 읽기 전용 원본: 수정 시각은 같게 옮기되 읽기 전용 속성은 옮기지 않아 사본을 고치고 지울 수 있어야 한다
         src_ = prog_ / name_
-        os.utime(src_, (1.5e9, 1.5e9))
+        os.utime(src_, ns=(1_500_000_000_123_456_700, 1_500_000_000_123_456_700))  # NTFS 100ns 단위 소수 초
         os.chmod(src_, 0o444)
         try:
             r_ = app_paths.seed(prog_, data_)
         finally:
             os.chmod(src_, 0o666)
         copy_ = data_ / name_
-        check("시작 데이터 복사: 사본의 수정 시각이 원본과 같음", r_ == "" and copy_.stat().st_mtime_ns == src_.stat().st_mtime_ns)
+        check("시작 데이터 복사: 사본의 수정 시각이 원본과 같음", r_ == "" and copy_.exists() and copy_.stat().st_mtime_ns == src_.stat().st_mtime_ns)
         try:
             copy_.write_text("edited")
             copy_.unlink()
@@ -646,11 +646,14 @@ def main():
         except OSError:
             editable_ = False
         check("시작 데이터 복사: 읽기 전용 원본의 사본도 고치고 지울 수 있음", editable_)
+        if copy_.exists():  # 앞 검사가 실패해 사본이 남았어도 다음 검사가 중단되지 않게 정리한다
+            os.chmod(copy_, 0o666)
+            copy_.unlink()
         # 같은 이름의 폴더가 있으면 건너뛰지 않고 안내한다
         copy_.mkdir()
         r_ = app_paths.seed(prog_, data_)
-        check("시작 데이터 복사: 같은 이름이 폴더이면 안내 문구, 임시 파일은 남지 않음",
-              r_.startswith("✖") and not list(data_.glob("*.copying")))
+        check("시작 데이터 복사: 같은 이름이 폴더이면 '파일이 아닌 항목' 안내 문구, 임시 파일은 남지 않음",
+              r_.startswith("✖") and "같은 이름의 파일이 아닌 항목" in r_ and not list(data_.glob("*.copying")))
         copy_.rmdir()
         real_rename = os.rename
         def racing(src, dst):  # 복사하는 사이에 같은 이름의 파일이 생긴 경우
@@ -678,7 +681,7 @@ def main():
             Path.iterdir = real_iter
         check("시작 데이터 복사: 데이터 폴더를 읽을 수 없어도 예외 없이 안내 문구", isinstance(msg_, str) and msg_.startswith("✖"))
         log_ = data_ / "logs" / "viewer.log"
-        check("시작 데이터 복사: 실패는 로그에 남음", log_.exists() and "시작 데이터 복사 실패" in log_.read_text(encoding="utf-8"))
+        check("시작 데이터 복사: 이번 실패(목록 읽기 거부)가 로그에 남음", log_.exists() and "목록 읽기 거부" in log_.read_text(encoding="utf-8"))
         def broken2(self):  # OSError가 아닌 예외가 나도 시작을 막지 않는다
             if self == data_:
                 raise RuntimeError("예상 밖 오류")

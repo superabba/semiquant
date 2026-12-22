@@ -94,7 +94,7 @@ def seed(program_dir, data):
                 quiet_unlink(tmp)
                 log(data, f"같은 이름의 파일이 이미 있어 시작 데이터 복사를 건너뜀: {newest.name}")
                 return ""
-            try:  # 수정 시각만 이름을 바꾼 뒤에 맞춘다(읽기 전용 같은 속성은 옮기지 않는다)
+            try:  # 수정·접근 시각만 이름을 바꾼 뒤에 맞춘다(읽기 전용 같은 속성은 옮기지 않는다)
                 st = newest.stat()
                 os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
             except OSError:
