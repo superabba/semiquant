@@ -608,6 +608,8 @@ def main():
         import excel_source as es_
         name_ = f"{es_.bv.SRC.stem}_20261128_170724.xlsx"
         (prog_ / name_).write_text("start")
+        (prog_ / f"{es_.bv.SRC.stem}_20250101_000000.xlsx").write_text("older")  # 더 오래된 날짜 파일
+        (prog_ / f"{es_.bv.SRC.stem}.xlsx").write_text("base")  # 날짜 없는 기본 양식
         (data_ / f"{es_.bv.SRC.stem}_20250101_000000.xlsx").write_text("mine")
         r_ = app_paths.seed(prog_, data_)
         check("시작 데이터 복사: 데이터 폴더에 이미 날짜 파일이 있으면 복사하지 않음", r_ == "" and not (data_ / name_).exists())
@@ -623,15 +625,16 @@ def main():
         finally:
             app_paths.time.time = real_time
         check("시작 데이터 복사: 비어 있으면 복사하고, 이 프로그램의 오래된 임시 파일만 지움(다른 .copying은 남김)",
-              r_ == "" and (data_ / name_).read_text() == "start" and not old_.exists() and other_.exists())
+              r_ == "" and (data_ / name_).read_text() == "start" and not old_.exists() and other_.exists()
+              and sorted(f.name for f in data_.glob("*.xlsx")) == [name_])  # 최신 날짜 파일만 복사(더 오래된 것·날짜 없는 양식은 제외)
         check("시작 데이터 복사: 원본의 수정 시각을 이어받아도 방금 만든 임시 파일은 지우지 않음", (lambda f: (
-            f.write_text("x"), os.utime(f, (1e9, 1e9)), app_paths.seed(prog_, data_), f.exists())[-1])(data_ / f"{name_}.2.copying"))
+            f.write_text("x"), os.utime(f, (1e9, 1e9)), app_paths.seed(prog_, data_) == "" and f.exists())[-1])(data_ / f"{name_}.2.copying"))
         for f_ in data_.glob("*.copying"):
             f_.unlink()
         (data_ / name_).unlink()
         # 읽기 전용 원본: 수정 시각은 같게 옮기되 읽기 전용 속성은 옮기지 않아 사본을 고치고 지울 수 있어야 한다
         src_ = prog_ / name_
-        os.utime(src_, ns=(1_500_000_000_123_456_700, 1_500_000_000_123_456_700))  # NTFS 100ns 단위 소수 초
+        os.utime(src_, ns=(1_500_000_000_123_456_600, 1_500_000_000_123_456_600))  # NTFS 100ns 단위 소수 초(float 변환을 거치면 달라지는 값)
         os.chmod(src_, 0o444)
         try:
             r_ = app_paths.seed(prog_, data_)
@@ -662,7 +665,8 @@ def main():
         os.rename = racing
         try:
             ok_ = app_paths.seed(prog_, data_) == "" and (data_ / name_).read_text() == "other" \
-                and not list(data_.glob("*.copying"))
+                and not list(data_.glob("*.copying")) \
+                and "같은 이름의 파일이 이미 있어 시작 데이터 복사를 건너뜀" in (data_ / "logs" / "viewer.log").read_text(encoding="utf-8")
         finally:
             os.rename = real_rename
         check("시작 데이터 복사: 그 사이 생긴 같은 이름 파일은 덮어쓰지 않음", ok_)

@@ -74,7 +74,8 @@ def seed(program_dir, data):
         for old in Path(data).glob("*.copying"):  # 이 프로그램이 만들다 끊긴 임시 파일(만든 지 한 시간이 지난 것)만 지운다
             try:
                 st = old.stat()  # 생성 시각으로 판단한다(수정 시각은 원본 것이라 쓰지 않음). 3.12 이상은 st_birthtime
-                if mine.fullmatch(old.name) and time.time() - getattr(st, "st_birthtime", st.st_ctime) > 3600:
+                created = st.st_birthtime if hasattr(st, "st_birthtime") else st.st_ctime  # st_ctime은 필요할 때만 읽는다
+                if mine.fullmatch(old.name) and time.time() - created > 3600:
                     old.unlink()
             except OSError:
                 pass
