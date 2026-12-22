@@ -73,7 +73,8 @@ def seed(program_dir, data):
     try:
         for old in Path(data).glob("*.copying"):  # 이 프로그램이 만들다 끊긴 임시 파일(만든 지 한 시간이 지난 것)만 지운다
             try:
-                if mine.fullmatch(old.name) and time.time() - old.stat().st_ctime > 3600:  # 수정 시각은 원본 것이라 쓰지 않는다
+                st = old.stat()  # 생성 시각으로 판단한다(수정 시각은 원본 것이라 쓰지 않음). 3.12 이상은 st_birthtime
+                if mine.fullmatch(old.name) and time.time() - getattr(st, "st_birthtime", st.st_ctime) > 3600:
                     old.unlink()
             except OSError:
                 pass
@@ -88,17 +89,21 @@ def seed(program_dir, data):
             try:
                 os.rename(tmp, target)  # Windows에서는 같은 이름이 이미 있으면 실패한다(덮어쓰지 않음)
             except FileExistsError:
+                if not target.is_file():  # 같은 이름의 폴더 등이면 건너뛰지 말고 안내한다
+                    raise OSError(f"같은 이름의 파일이 아닌 항목이 있습니다: {target.name}")
                 quiet_unlink(tmp)
                 log(data, f"같은 이름의 파일이 이미 있어 시작 데이터 복사를 건너뜀: {newest.name}")
                 return ""
-            try:
-                shutil.copystat(newest, target)  # 수정 시각 등은 이름을 바꾼 뒤에 맞춘다
+            try:  # 수정 시각만 이름을 바꾼 뒤에 맞춘다(읽기 전용 같은 속성은 옮기지 않는다)
+                st = newest.stat()
+                os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
             except OSError:
                 pass
             log(data, f"시작 데이터를 데이터 폴더로 복사: {newest.name}")
         return ""
     except Exception as e:
-        quiet_unlink(tmp) if tmp is not None else None
+        if tmp is not None:
+            quiet_unlink(tmp)
         try:  # 다른 실행이 이미 복사했으면 알릴 필요가 없다
             if dated(data):
                 return ""

@@ -605,12 +605,13 @@ def main():
     import app_paths
     with tempfile.TemporaryDirectory() as prog_, tempfile.TemporaryDirectory() as data_:
         prog_, data_ = Path(prog_), Path(data_)
-        name_ = "Antipsychotics_GJ_SemiQuant_MODI_20261128_170724.xlsx"
+        import excel_source as es_
+        name_ = f"{es_.bv.SRC.stem}_20261128_170724.xlsx"
         (prog_ / name_).write_text("start")
-        (data_ / "Antipsychotics_GJ_SemiQuant_MODI_20250101_000000.xlsx").write_text("mine")
+        (data_ / f"{es_.bv.SRC.stem}_20250101_000000.xlsx").write_text("mine")
         r_ = app_paths.seed(prog_, data_)
         check("시작 데이터 복사: 데이터 폴더에 이미 날짜 파일이 있으면 복사하지 않음", r_ == "" and not (data_ / name_).exists())
-        (data_ / "Antipsychotics_GJ_SemiQuant_MODI_20250101_000000.xlsx").unlink()
+        (data_ / f"{es_.bv.SRC.stem}_20250101_000000.xlsx").unlink()
         old_ = data_ / f"{name_}.1.copying"
         other_ = data_ / "backup.copying"
         old_.write_text("x")
@@ -628,6 +629,29 @@ def main():
         for f_ in data_.glob("*.copying"):
             f_.unlink()
         (data_ / name_).unlink()
+        # 읽기 전용 원본: 수정 시각은 같게 옮기되 읽기 전용 속성은 옮기지 않아 사본을 고치고 지울 수 있어야 한다
+        src_ = prog_ / name_
+        os.utime(src_, (1.5e9, 1.5e9))
+        os.chmod(src_, 0o444)
+        try:
+            r_ = app_paths.seed(prog_, data_)
+        finally:
+            os.chmod(src_, 0o666)
+        copy_ = data_ / name_
+        check("시작 데이터 복사: 사본의 수정 시각이 원본과 같음", r_ == "" and copy_.stat().st_mtime_ns == src_.stat().st_mtime_ns)
+        try:
+            copy_.write_text("edited")
+            copy_.unlink()
+            editable_ = True
+        except OSError:
+            editable_ = False
+        check("시작 데이터 복사: 읽기 전용 원본의 사본도 고치고 지울 수 있음", editable_)
+        # 같은 이름의 폴더가 있으면 건너뛰지 않고 안내한다
+        copy_.mkdir()
+        r_ = app_paths.seed(prog_, data_)
+        check("시작 데이터 복사: 같은 이름이 폴더이면 안내 문구, 임시 파일은 남지 않음",
+              r_.startswith("✖") and not list(data_.glob("*.copying")))
+        copy_.rmdir()
         real_rename = os.rename
         def racing(src, dst):  # 복사하는 사이에 같은 이름의 파일이 생긴 경우
             Path(dst).write_text("other")
@@ -653,6 +677,20 @@ def main():
         finally:
             Path.iterdir = real_iter
         check("시작 데이터 복사: 데이터 폴더를 읽을 수 없어도 예외 없이 안내 문구", isinstance(msg_, str) and msg_.startswith("✖"))
+        log_ = data_ / "logs" / "viewer.log"
+        check("시작 데이터 복사: 실패는 로그에 남음", log_.exists() and "시작 데이터 복사 실패" in log_.read_text(encoding="utf-8"))
+        def broken2(self):  # OSError가 아닌 예외가 나도 시작을 막지 않는다
+            if self == data_:
+                raise RuntimeError("예상 밖 오류")
+            return real_iter(self)
+        Path.iterdir = broken2
+        try:
+            msg2_ = app_paths.seed(prog_, data_)
+        except Exception:
+            msg2_ = None
+        finally:
+            Path.iterdir = real_iter
+        check("시작 데이터 복사: OSError가 아닌 예외도 안내 문구로 처리", isinstance(msg2_, str) and "예상 밖 오류" in msg2_)
     app.log_scale = False
 
     # 좁은 창에서도 지우기 버튼이 보이고, Enter 뒤의 입력은 이전 값에 이어 붙지 않는다
