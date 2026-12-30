@@ -2,7 +2,7 @@
 """2단계(검량점 선택, 새 검량선 가져오기)를 전용 창에서 실제로 조작해 확인한다.
 사용:  py test_stage2.py   (개발 PC에서만. 엑셀은 임시 폴더에 복사해 시험하며 원본은 바꾸지 않는다.
 가져오기 시험에는 이 폴더의 '1-full quant.xlsx'(장비 결과 시험 파일)가 필요하다)"""
-import copy, hashlib, os, shutil, sys, tempfile, time
+import copy, hashlib, os, shutil, sys, tempfile, threading, time
 from pathlib import Path
 import tkinter as tk
 import openpyxl
@@ -242,6 +242,7 @@ def import_tests(app, root, tmp, work, pump, wait, texts):
     dialog = {"path": str(INSTRUMENT)}
     import_window.filedialog.askopenfilename = lambda **kw: dialog["path"]
     real_ask_save = import_window.ImportWindow.ask_save
+    original_show, original_save = import_window.Progress.show, import_window.importer.save  # 중간에 실패해도 되돌린다
     import_window.ImportWindow.ask_save = lambda self, text: answers.append(text) or True
     import_window.messagebox.askyesno = lambda *a, **kw: True
     try:
@@ -258,9 +259,33 @@ def import_tests(app, root, tmp, work, pump, wait, texts):
         win.choose()
         check("장비 결과가 아닌 엑셀은 이유를 알림", wait(lambda: not win.busy, 60) and win.P is None
               and any(t.startswith("✖ 필요한 열이 없습니다") for t in texts(win.message)))
+        check("읽기가 오류로 끝나도 막대창을 닫음", win.progress is None and not progress_boxes(win))
         dialog["path"] = str(INSTRUMENT)
+        real_show, shown_progress = import_window.Progress.show, []
+
+        def spy_show(box, fraction):
+            real_show(box, fraction)
+            shown_progress.append((str(box.title()), texts(box), float(box.bar["value"])))
+        import_window.Progress.show = spy_show
+        read_reports, real_run = [], win.run
+
+        def recording_run(work, done, text):
+            real_run(lambda report: work(lambda f: read_reports.append(f) or report(f)), done, text)
+        win.run = recording_run
         win.choose()
+        del win.run
+        box = win.progress
+        win.update_idletasks()
+        check("읽는 동안 '작업중' 막대창을 띄움", box is not None and box.winfo_exists() and box.winfo_viewable()
+              and any(t.startswith("작업중") for t in texts(box)))
         check("장비 결과를 읽어 비교", wait(lambda: not win.busy and win.P is not None, 60) and len(win.P["drugs"]) > 0)
+        values = [v for _, _, v in shown_progress]
+        check("읽는 막대가 뒤로 가지 않고 100% 전에 머묾", values == sorted(values) and values[-1] <= 99)
+        check("끝나면 막대창을 닫음", win.progress is None and not box.winfo_exists())
+        check("읽기 진행률이 여러 단계로 끝까지 감", read_reports == sorted(read_reports)
+              and len(set(read_reports)) > 10 and 0.9 <= read_reports[-1] <= 1)
+        import_window.Progress.show = real_show
+        progress_tests(win, pump, wait, texts)
         names = [d["name"] for d in win.P["drugs"]]
         check("약물 목록과 요약을 표시", win.listbox.size() == len(names) and "표준액" in win.summary_text.get("1.0", "end"))
         check("기존 약물은 저장 대상으로 체크됨", all(win.on[d["name"]] for d in win.P["drugs"] if not d.get("newDrug")))
@@ -376,14 +401,115 @@ def import_tests(app, root, tmp, work, pump, wait, texts):
             made = real_save(path, *a, **kw)
             os.utime(path, (time.time() + 5, time.time() + 5))
             return made
-        import_window.importer.save = racing_save
+        reported = []
+
+        def recorded_save(*a, **kw):
+            show = kw["progress"]
+            kw["progress"] = lambda fraction: reported.append(fraction) or show(fraction)
+            return racing_save(*a, **kw)
+        import_window.importer.save = recorded_save
         win.save()
+        box = win.progress
         check("저장하는 동안 엑셀이 바뀌면 새 파일을 지우고 알림",
               wait(lambda: not win.busy, 120) and any("저장하는 동안 현재 엑셀이 바뀌어" in t for t in texts(win.message))
               and set(tmp.iterdir()) - before_files == set())
         import_window.importer.save = real_save
+        check("저장 진행률이 뒤로 가지 않고 여러 단계로 끝까지 감",
+              reported == sorted(reported) and len(set(reported)) > 10 and 0.8 <= reported[-1] <= 1)
+        check("저장이 오류로 끝나도 막대창을 닫음", box is not None and not box.winfo_exists() and win.progress is None)
+
+        def still_open(name):
+            """두 창이 살아 있어야 한다. 닫혔으면 더 시험할 수 없으므로 실패를 적고 끝낸다."""
+            try:
+                alive = bool(win.winfo_exists() and root.winfo_exists())
+            except tk.TclError:
+                alive = False
+            if not alive:
+                check(name, False)
+                sys.exit("시험하던 창이 닫혀 이어서 시험할 수 없습니다")
+            return alive
+
+        # 확인 창이 뜨기 전에 저장이 한 번 더 눌려도 확인 창과 저장은 하나
+        asked, saves, kept, picked = [], [], [], []
+
+        def press_twice(self, text):
+            asked.append(text)
+            if len(asked) == 1:
+                self.save()
+                self.choose()
+                self.close()
+                app.on_close()
+                kept.append(still_open("저장 확인 창이 뜬 동안에는 가져오기 창과 본 창이 닫히지 않음"))
+            return True
+        previous_ask = import_window.ImportWindow.ask_save
+        import_window.ImportWindow.ask_save = press_twice
+        # 실제 막대창은 띄우되 저장 대신 곧바로 실패하는 일을 시킨다(파일은 만들지 않는다)
+        def fail(report):
+            raise ValueError("시험 중단")
+
+        def counting_run(work, done, text):
+            saves.append(text)
+            real_run(fail, done, text)
+        previous_pick = import_window.filedialog.askopenfilename
+        import_window.filedialog.askopenfilename = lambda **kw: picked.append(1) or ""
+        win.run = counting_run
+        try:
+            win.save()
+            wait(lambda: not win.busy, 30)
+        finally:
+            del win.run
+            import_window.ImportWindow.ask_save = previous_ask
+            import_window.filedialog.askopenfilename = previous_pick
+        check("저장을 두 번 눌러도 확인 창과 저장은 한 번", len(asked) == 1 and saves == ["새 엑셀을 저장하는 중"])
+        check("저장 확인 창이 뜬 동안에는 파일 선택 창을 열지 않음", picked == [])
+        check("저장 확인 창이 뜬 동안에는 가져오기 창과 본 창이 닫히지 않음", kept == [True])
+        check("두 번 누른 뒤에도 막대창이 남지 않음", not progress_boxes(win))
+
+        # 실제 확인 창이 뜨는 도중(다른 창을 막기 전)에 창 닫기를 눌러도 확인 창이 오류 없이 이어진다
+        early, dialogs, errors = [], [], []
+
+        def close_early():
+            early.append(root.grab_current() is None)
+            win.close()
+            app.on_close()
+
+        def cancel_dialog():
+            found = [c for c in win.winfo_children() if isinstance(c, tk.Toplevel) and c.title() == "새 엑셀 저장"]
+            dialogs.append(len(found))
+            for d in found:
+                next(b for b in all_widgets(d) if isinstance(b, tk.Button) and b.cget("text") == "취소").invoke()
+        import_window.ImportWindow.ask_save = real_ask_save
+        root.after(0, close_early)
+        root.after(1000, cancel_dialog)
+        try:
+            win.save()
+        except tk.TclError as e:
+            errors.append(e)
+        finally:
+            import_window.ImportWindow.ask_save = previous_ask
+        check("확인 창이 뜨는 도중에 창 닫기를 눌러도 오류 없이 확인 창이 유지됨", early == [True] and dialogs == [1]
+              and not errors and not win.busy and not win.asking)
+
         pump(3)  # 본 창이 바뀐 수정 시각을 알아차려 다시 읽기 시작할 때까지
-        wait(lambda: not app.source.stale, 120)
+        wait(lambda: not app.source.stale and not app.state.stale, 120)
+
+        # 파일 선택 창이 떠 있는 동안의 두 번째 누름과 창 닫기
+        opened = []
+
+        def pick_while_open(**kw):
+            opened.append(1)
+            if len(opened) == 1:
+                win.choose()
+                win.close()
+                app.on_close()
+                opened.append(still_open("파일 선택 창이 열린 동안에는 가져오기 창과 본 창이 닫히지 않음"))
+            return ""
+        import_window.filedialog.askopenfilename = pick_while_open
+        try:
+            win.choose()
+        finally:
+            import_window.filedialog.askopenfilename = previous_pick
+        check("파일 선택 창은 하나만 열리고 그동안 창이 닫히지 않음", opened == [1, True] and not win.asking)
         win.reset_view()
         dialog["path"] = str(INSTRUMENT)
         win.choose()
@@ -495,6 +621,7 @@ def import_tests(app, root, tmp, work, pump, wait, texts):
         check("참고농도를 쓰면 출처도 필요", wait(lambda: not win.busy, 60) and any("출처" in t for t in texts(win.message)))
         win.refs["Zzznewdrug"] = dict(t="0.02-0.05", x="0.5-1", l="1.5", source="시험 문헌")
         win.save()
+        check("새 약물 저장 뒤 막대창이 남지 않음", wait(lambda: not win.busy, 120) and not progress_boxes(win))
         check("새 약물이 추가된 새 파일을 읽음", wait(lambda: not win.busy and win.saved, 120) and wait(
             lambda: not app.source.stale and any(i["name"].startswith("Zzznewdrug") for i in app.data["items"]), 120))
         item = next(i for i in app.data["items"] if i["name"].startswith("Zzznewdrug"))
@@ -529,9 +656,19 @@ def import_tests(app, root, tmp, work, pump, wait, texts):
         win.choose()
         wait(lambda: not win.busy and win.P is not None, 60)
         answers.clear()
-        import_window.messagebox.askyesno = lambda *a, **kw: False
+        questions = []
+
+        def refuse(*a, **kw):
+            questions.append(1)
+            if len(questions) == 1:  # 물음이 떠 있는 동안 두 창의 닫기를 또 누른다
+                win.close()
+                app.on_close()
+                still_open("닫기 물음이 뜬 동안에는 가져오기 창과 본 창이 닫히지 않음")
+            return False
+        import_window.messagebox.askyesno = refuse
         win.close()
-        check("저장하지 않은 선택이 있으면 닫기 전에 물어봄", win.winfo_exists())
+        check("저장하지 않은 선택이 있으면 닫기 전에 한 번만 물어봄", win.winfo_exists() and root.winfo_exists()
+              and len(questions) == 1 and not win.asking)
         import_window.messagebox.askyesno = lambda *a, **kw: True
         win.close()
         check("확인하면 창이 닫힘", not win.winfo_exists() and id(app) not in import_window.OPEN)
@@ -539,6 +676,7 @@ def import_tests(app, root, tmp, work, pump, wait, texts):
     finally:
         import_window.filedialog.askopenfilename, import_window.messagebox.askyesno = real_dialog, real_ask
         import_window.ImportWindow.ask_save = real_ask_save
+        import_window.Progress.show, import_window.importer.save = original_show, original_save
 
 
 def ui_tests(app, root, pump, texts, target):
@@ -849,9 +987,114 @@ def rename_instrument(target, mapping):
     return Path(target).read_bytes()
 
 
+def progress_boxes(win):
+    return [c for c in win.winfo_children() if isinstance(c, import_window.Progress)]
+
+
+def progress_tests(win, pump, wait, texts):
+    """'작업중' 막대창. 진행률을 시험이 직접 정해 주어 PC 속도와 관계없이 확인한다."""
+    gate, step, ended = threading.Event(), {}, []
+
+    def work(report):
+        step["report"] = report
+        gate.wait(60)
+        return "끝"
+
+    def start(text):
+        gate.clear()
+        step.clear()
+        ended.clear()
+        win.set_busy(True)
+        win.run(work, lambda result, error: (win.set_busy(False), ended.append((result, error))), text)
+        wait(lambda: "report" in step, 10)
+
+    def finish():
+        gate.set()
+        return wait(lambda: bool(ended), 10) and ended[0] == ("끝", None) and not win.busy and not progress_boxes(win)
+
+    start("시험 중")
+    box = win.progress
+    step["report"](0.56)
+    pump(0.4)
+    check("막대창의 제목·문구·퍼센트", box.title() == "작업중" and "작업중… 시험 중" in texts(box)
+          and "56% 완료 · 44% 남음" in texts(box) and float(box.bar["value"]) == 56)
+    box.tk.call(box.protocol("WM_DELETE_WINDOW"))
+    pump(0.2)
+    check("작업 중에는 막대창을 닫을 수 없음", bool(box.winfo_exists()))
+    win.close()
+    check("막대창이 뜬 동안에는 가져오기 창도 닫히지 않음", bool(win.winfo_exists()) and bool(box.winfo_exists()))
+    step["report"](1.0)
+    pump(0.4)
+    check("끝나기 전에는 99%까지만 표시", float(box.bar["value"]) == 99)
+    check("작업이 끝나면 막대창을 닫고 잠금을 풂", finish())
+
+    # 막대창은 가져오기 창 가운데에 뜨고, 뜬 뒤에 최소화했다가 복원해도 다시 보인다
+    start("복원")
+    pump(0.4)
+    box = win.progress
+    off = abs((box.winfo_rootx() + box.winfo_width() / 2) - (win.winfo_rootx() + win.winfo_width() / 2))
+    check("막대창은 가져오기 창 가운데에 뜸", off < 40)
+    try:
+        win.app.root.iconify()
+        pump(0.5)
+        gone = not box.winfo_viewable()
+    finally:
+        win.app.root.deiconify()
+    check("띄운 뒤 최소화하면 숨고 복원하면 다시 보임", gone and wait(lambda: bool(box.winfo_viewable()), 10))
+    finish()
+
+    # 주 화면 왼쪽 모니터처럼 좌표가 음수인 곳
+    win.winfo_rootx = lambda: -3000
+    try:
+        start("왼쪽 모니터")
+        pump(0.4)
+        check("좌표가 음수인 화면에서도 그 창 위에 뜸", win.progress.winfo_rootx() < 0)
+        finish()
+    finally:
+        del win.winfo_rootx
+
+    # 가져오기 창이 최소화된 동안에는 막대창만 홀로 뜨지 않고, 창이 돌아오면 뜬다
+    win.app.root.iconify()
+    pump(0.5)
+    start("최소화")
+    pump(0.4)
+    hidden = not win.progress.winfo_viewable()
+    win.app.root.deiconify()
+    check("최소화한 동안 숨고 창이 돌아오면 보임", hidden and wait(lambda: bool(win.progress.winfo_viewable()), 10))
+    finish()
+
+    # 막대창을 만들거나 그리다 실패해도 작업은 끝까지 가고 잠금이 풀린다
+    real_init, real_show = import_window.Progress.__init__, import_window.Progress.show
+
+    def broken(self, *a):
+        raise tk.TclError("시험용 오류")
+
+    def broken_init(self, owner, text):
+        tk.Toplevel.__init__(self, owner)
+        raise tk.TclError("시험용 오류")
+    try:
+        import_window.Progress.__init__ = broken_init
+        start("생성 실패")
+        check("막대창을 만들지 못해도 작업은 진행", win.progress is None and not progress_boxes(win) and finish())
+        import_window.Progress.__init__ = real_init
+        start("그리기 실패")
+        import_window.Progress.show = broken
+        pump(0.4)
+        check("막대를 그리다 실패하면 막대창만 닫고 작업은 진행", not progress_boxes(win) and finish())
+    finally:
+        import_window.Progress.__init__, import_window.Progress.show = real_init, real_show
+
+
 def importer_tests(tmp, work, wait):
     """가져오기 코드(importer.py) 자체의 확인."""
     import importer, io
+    got = []
+    steps = importer.Steps(got.append, (1, 3))
+    steps.next()(1)
+    steps.next()(0.5)
+    steps.next()(1)  # 비율을 덜 적은 단계
+    check("진행률 단계가 모자라도 오류 없이 1을 넘지 않음", got == sorted(got) and got[-1] == 1.0 and 0.625 in got)
+    importer.Steps(None, ()).next()(1)
     base = bv.build(work)
     names = {i["name"] for i in base["items"]}
 

@@ -95,11 +95,16 @@ def evaluate(ws, ref, formula):
     return False, None
 
 
-def restore(path, original_bytes):
-    """path(저장 직후의 파일)에 수식 결과를 써넣는다. 채우지 못한 수식 셀 수를 돌려준다."""
+def restore(path, original_bytes, progress=None):
+    """path(저장 직후의 파일)에 수식 결과를 써넣는다. 채우지 못한 수식 셀 수를 돌려준다.
+    progress(0~1)로 진행 정도를 알린다."""
+    report = progress or (lambda fraction: None)
     wb = openpyxl.load_workbook(io.BytesIO(path.read_bytes()))
+    report(0.25)
     before_f = openpyxl.load_workbook(io.BytesIO(original_bytes))
+    report(0.5)
     before_v = openpyxl.load_workbook(io.BytesIO(original_bytes), data_only=True)
+    report(0.75)
     sheets, missing = {}, 0
     for index, ws in enumerate(wb.worksheets, 1):
         values = {}
@@ -116,6 +121,7 @@ def restore(path, original_bytes):
                 else:
                     missing += 1
         sheets[f"xl/worksheets/sheet{index}.xml"] = values
+    report(0.85)
 
     pattern = re.compile(r'<c r="([A-Z]+\d+)"([^>]*)>(<f>[^<]*</f>)(?:<v\s*/>|<v></v>|<v>[^<]*</v>)?</c>')
 

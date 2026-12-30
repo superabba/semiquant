@@ -432,10 +432,13 @@ def apply_formulas(wb):
         cal.column_dimensions["N"].width = 70
 
 
-def record_blocked_rows(path, original_bytes):
+def record_blocked_rows(path, original_bytes, progress=None):
     """뷰어가 '확인 필요'로 막는 행은 N열에도 사유를 적어, Excel의 Result에도 숫자가 나오지 않게 한다."""
-    reasons = {i["row"]: " / ".join(f[1] for f in i["flags"] if f[0] == "bad") for i in bv.build(path)["items"]}
+    report = progress or (lambda fraction: None)  # 앞의 20%는 build(), 나머지는 엑셀 열기·저장·수식 값 채우기
+    reasons = {i["row"]: " / ".join(f[1] for f in i["flags"] if f[0] == "bad")
+               for i in bv.build(path, lambda fraction: report(0.2 * fraction))["items"]}
     wb = openpyxl.load_workbook(io.BytesIO(path.read_bytes()))
+    report(0.35)
     cal = wb["Calibration_Final"]
     added = 0
     for r, text in reasons.items():
@@ -447,7 +450,8 @@ def record_blocked_rows(path, original_bytes):
         data = io.BytesIO()
         wb.save(data)
         path.write_bytes(data.getvalue())
-        formula_cache.restore(path, original_bytes)
+        report(0.5)
+        formula_cache.restore(path, original_bytes, lambda fraction: report(0.5 + 0.5 * fraction))
     return added
 
 
@@ -512,8 +516,34 @@ def add_calibration_row(cal, name, partner_row, copy_refs=True):
     return r
 
 
-def save(base_path, parsed, analysis, choices, criterion, source_name, keep_raw=False, refs=None):
-    """choices: {약물명: {'trimi': 'low'|'mid'|'high'|'keep', 'desi': 같은 값(Desipramine-d3 자료가 있을 때)}}"""
+class Steps:
+    """오래 걸리는 일의 진행률. 단계마다 걸리는 시간 비율(weights)을 정해 두고 전체 0~1로 알린다."""
+
+    def __init__(self, report, weights):
+        self.report, self.weights, self.total, self.done = report, list(weights), sum(weights) or 1, 0
+        self.current = 0
+
+    def next(self):
+        """앞 단계를 마치고 다음 단계를 시작한다. 그 단계 안의 진행률(0~1)을 받는 함수를 돌려준다."""
+        self.done += self.current
+        self.current = self.weights.pop(0) if self.weights else 0  # 비율을 덜 적어도 저장은 실패하지 않는다
+        done, part = self.done, self.current
+
+        def inside(fraction):
+            if self.report:
+                self.report(min(1.0, (done + part * fraction) / self.total))
+        inside(0)
+        return inside
+
+
+# 저장 단계별 소요 시간 비율(잰 값): 기준 읽기, 엑셀 열기, 내용 쓰기, 파일 저장, 수식 값 채우기,
+# 막는 행 기록(다시 읽기), 저장본 확인(다시 읽기), 나머지 확인
+SAVE_STEPS = (11, 5, 1, 6, 23, 31, 11, 12)
+
+
+def save(base_path, parsed, analysis, choices, criterion, source_name, keep_raw=False, refs=None, progress=None):
+    """choices: {약물명: {'trimi': 'low'|'mid'|'high'|'keep', 'desi': 같은 값(Desipramine-d3 자료가 있을 때)}}
+    progress: 진행률(0~1)을 받는 함수."""
     by_name = {d["name"]: d for d in analysis["drugs"]}
     for name, c in choices.items():
         d = by_name.get(name)
@@ -535,7 +565,8 @@ def save(base_path, parsed, analysis, choices, criterion, source_name, keep_raw=
     if not raw_names and not desi_changes:
         raise ValueError("새 검량선을 선택한 약물이 없어 저장할 내용이 없습니다.")
 
-    base = bv.build(base_path)
+    steps = Steps(progress, SAVE_STEPS)
+    base = bv.build(base_path, steps.next())
     items = {i["name"]: i for i in base["items"]}
     existing = set(items)
     for d in analysis["drugs"]:
@@ -549,7 +580,9 @@ def save(base_path, parsed, analysis, choices, criterion, source_name, keep_raw=
     for d in analysis["drugs"]:
         if d.get("newDrug") and choices.get(d["name"], {}).get("trimi", "keep") != "keep":
             new_refs[d["drug"]] = clean_refs(d["drug"], (refs or {}).get(d["drug"]))
+    steps.next()
     wb = openpyxl.load_workbook(io.BytesIO(Path(base_path).read_bytes()))  # 수식을 유지한 채 연다
+    steps.next()
     raw, cal = wb["Raw data"], wb["Calibration_Final"]
     # 대표 행(IS(desi))을 Trimipramine-d3로 바꾸면 N열이 지워지므로, 사람이 남긴 사유를 미리 적어 둔다
     manual_notes = {n: str(cal.cell(items[n]["row"], 14).value or "").strip() for n in changes if items[n].get("row")}
@@ -800,10 +833,11 @@ def save(base_path, parsed, analysis, choices, criterion, source_name, keep_raw=
     apply_formulas(wb)
     wb.calculation.fullCalcOnLoad = True  # Excel에서 열 때 수식을 다시 계산
     tmp = out.with_name(out.stem + ".tmp")
+    steps.next()
     wb.save(tmp)
     try:
-        formula_cache.restore(tmp, Path(base_path).read_bytes())
-        record_blocked_rows(tmp, Path(base_path).read_bytes())
+        formula_cache.restore(tmp, Path(base_path).read_bytes(), steps.next())
+        record_blocked_rows(tmp, Path(base_path).read_bytes(), steps.next())
         # 기존 Ion Ratio가 지워지지 않았는지 확인
         old_cal = openpyxl.load_workbook(io.BytesIO(Path(base_path).read_bytes()), data_only=True)["Calibration_Final"]
         new_cal = openpyxl.load_workbook(io.BytesIO(tmp.read_bytes()), data_only=True)["Calibration_Final"]
@@ -811,7 +845,8 @@ def save(base_path, parsed, analysis, choices, criterion, source_name, keep_raw=
             if old_cal.cell(r, 6).value not in (None, "") and new_cal.cell(r, 6).value in (None, ""):
                 raise ValueError(f"저장 확인 실패: Ion Ratio가 지워집니다 ({r}행)")
         # 저장한 파일을 다시 읽어, 선택한 검량선이 그대로 재현되는지 확인한 뒤에만 확정한다
-        check = {i["name"]: i for i in bv.build(tmp)["items"]}
+        check = {i["name"]: i for i in bv.build(tmp, steps.next())["items"]}
+        steps.next()
         if set(check) != existing | {n for n in expected if items[n].get("new")}:
             raise ValueError("저장 확인 실패: 약물 목록이 달라졌습니다.")
         for name, it in check.items():

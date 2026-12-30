@@ -148,13 +148,15 @@ def ion_ratio_conflict(a, b):
     return bool(num(a) and num(b) and abs(a - b) > 0.02 * max(abs(a), abs(b)))
 
 
-def build(src):
-    """엑셀을 읽어 뷰어 데이터를 만든다. 파일은 수정하지 않는다."""
+def build(src, progress=None):
+    """엑셀을 읽어 뷰어 데이터를 만든다. 파일은 수정하지 않는다. progress(0~1)로 진행 정도를 알린다."""
     wb = openpyxl.load_workbook(io.BytesIO(Path(src).read_bytes()), data_only=True)
     if "Raw data" not in wb.sheetnames or "Calibration_Final" not in wb.sheetnames:
         raise ValueError("정량용 엑셀이 아닙니다(Raw data, Calibration_Final 시트가 필요합니다). "
                          "장비 결과표는 뷰어 화면의 [새 검량선 가져오기]에서 선택하십시오.")
     raw, cal = wb["Raw data"], wb["Calibration_Final"]
+    if progress:  # 엑셀 열기가 전체의 절반쯤이다
+        progress(0.5)
 
     blocks, latest_key = {}, {}
     for r in range(3, raw.max_row + 1):
@@ -175,8 +177,21 @@ def build(src):
         blocks.setdefault(key, []).append(point)
 
     desi = read_desi(wb)
+
+    # 모든 블록·연속 구간의 직선은 약물과 무관하므로 한 번만 계산한다. 순서가 hits의 순서가 된다
+    fits = []
+    for key, pts in blocks.items():
+        for a in range(len(pts)):
+            for b in range(a + 3, len(pts) + 1):
+                f = fit([(p["conc"], p["ratio"]) for p in pts[a:b]
+                         if p["conc"] is not None and p["ratio"] is not None])
+                if f:
+                    fits.append(((key, a, b), f[0], f[1]))
+
     items, skipped = [], []
     for r in range(3, cal.max_row + 1):
+        if progress:
+            progress(0.55 + 0.45 * (r - 3) / (cal.max_row - 2))
         name = cal.cell(r, 1).value
         if not name:
             continue
@@ -187,14 +202,7 @@ def build(src):
             continue
 
         # 원자료의 어느 연속 구간이 이 기울기/절편을 만드는지 찾는다
-        hits = []
-        for key, pts in blocks.items():
-            for a in range(len(pts)):
-                for b in range(a + 3, len(pts) + 1):
-                    f = fit([(p["conc"], p["ratio"]) for p in pts[a:b]
-                             if p["conc"] is not None and p["ratio"] is not None])
-                    if f and close(f[0], slope) and close(f[1], icpt):
-                        hits.append((key, a, b))
+        hits = [h for h, s, i in fits if close(s, slope) and close(i, icpt)]
 
         def preference(h):  # 같은 이름 → Cal Range 표기와 같은 구간 → 긴 구간
             cs = [p["conc"] for p in blocks[h[0]][h[1]:h[2]] if p["conc"] is not None and p["ratio"] is not None]

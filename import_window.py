@@ -53,6 +53,44 @@ def open_window(app):
     return window
 
 
+class Progress(tk.Toplevel):
+    """'작업중' 막대창. 얼마나 진행되었고 얼마나 남았는지 보여준다. 일이 끝나면 저절로 닫힌다."""
+
+    def __init__(self, owner, text):
+        super().__init__(owner)
+        ui, px = owner.ui, owner.px
+        self.withdraw()  # 자리를 잡기 전에 구석에서 깜빡이지 않게
+        self.title("작업중")
+        self.configure(bg=ui.CARD)
+        self.resizable(False, False)
+        self.protocol("WM_DELETE_WINDOW", lambda: None)  # 읽거나 저장하는 중에는 닫지 않는다
+        tk.Label(self, text=f"작업중… {text}", bg=ui.CARD, font=ui.F_BOLD).pack(padx=24, pady=(18, 8))
+        self.bar = ttk.Progressbar(self, length=int(360 * px), maximum=100, mode="determinate")
+        self.bar.pack(padx=24)
+        self.percent = tk.Label(self, bg=ui.CARD, fg=ui.INK2, font=ui.F)
+        self.percent.pack(padx=24, pady=(8, 16))
+        self.owner = owner
+        self.show(0)
+
+    def place(self):
+        """가져오기 창 가운데에 띄운다. 그 창이 최소화되어 있으면 다시 보일 때까지 기다린다."""
+        owner = self.owner
+        if self.state() != "withdrawn" or not owner.winfo_viewable():
+            return
+        self.update_idletasks()
+        x = owner.winfo_rootx() + (owner.winfo_width() - self.winfo_reqwidth()) // 2
+        y = owner.winfo_rooty() + (owner.winfo_height() - self.winfo_reqheight()) // 3
+        self.geometry(f"+{x}+{y}")  # 주 화면 왼쪽·위 모니터는 좌표가 음수다
+        self.transient(owner)  # 최소화된 창에 미리 묶으면 복원한 뒤에도 안 보인다
+        self.deiconify()
+
+    def show(self, fraction):
+        done = min(99, max(0, int(fraction * 100)))  # 끝나기 전에는 100%로 보이지 않게
+        self.bar["value"] = done
+        self.percent.config(text=f"{done}% 완료 · {100 - done}% 남음")
+        self.place()
+
+
 class ImportWindow(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app.root)
@@ -65,7 +103,9 @@ class ImportWindow(tk.Toplevel):
         self.refs = {}           # 새 약물의 참고농도 {약물: {t, x, l, source}}
         self.linear = True
         self.busy = False
+        self.asking = False     # 파일 선택 창이나 확인 창이 떠 있는 중(두 번째 누름과 창 닫기를 막는다)
         self.job = None
+        self.progress = None     # '작업중' 막대창
         self.saved = False
         self.ref_vars = {}
         self.rows = []
@@ -181,38 +221,68 @@ class ImportWindow(tk.Toplevel):
         self.pick_button.config(state="disabled" if busy else "normal")
         self.update_bar()
 
-    def run(self, work, done):
-        """오래 걸리는 일은 따로 실행하고, 끝나면 화면에서 처리한다. 창이 멈추지 않게 한다."""
-        job = dict(result=None, error=None, thread=None)
+    def run(self, work, done, text):
+        """오래 걸리는 일은 따로 실행하고, 끝나면 화면에서 처리한다. 창이 멈추지 않게 한다.
+        work는 진행률(0~1)을 알리는 함수를 받고, 그동안 '작업중' 막대창을 보여준다."""
+        job = dict(result=None, error=None, thread=None, progress=0.0)
 
         def target():
             try:
-                job["result"] = work()
+                job["result"] = work(lambda fraction: job.update(progress=fraction))  # 화면은 아래 wait에서만 바꾼다
             except Exception as e:  # 화면에 그대로 알린다
                 job["error"] = e
         job["thread"] = threading.Thread(target=target, daemon=True)
         self.job = job
         job["thread"].start()
+        self.open_progress(text)
 
         def wait():
             if not self.winfo_exists() or self.job is not job:
                 return
             if job["thread"].is_alive():
+                self.show_progress(job["progress"])
                 self.after(100, wait)
                 return
             self.job = None
+            self.close_progress()
             done(job["result"], job["error"])
         self.after(100, wait)
 
+    # 막대창은 보여주기만 한다. 만들거나 그리다 실패해도 작업은 계속하고, 끝난 뒤의 처리도 그대로 한다
+    def open_progress(self, text):
+        self.close_progress()
+        try:
+            self.progress = Progress(self, text)
+        except Exception:
+            self.close_progress()
+
+    def show_progress(self, fraction):
+        if self.progress is None:
+            return
+        try:
+            self.progress.show(fraction)
+        except Exception:
+            self.close_progress()
+
+    def close_progress(self):
+        self.progress = None
+        for child in self.winfo_children():  # 만들다 만 막대창까지 닫는다
+            if isinstance(child, Progress):
+                child.destroy()
+
     def choose(self):
-        if self.busy:
+        if self.busy or self.asking:
             return
         app = self.app
         if app.state.stale or not app.data:
             self.say(("✖ 엑셀을 정상적으로 읽은 뒤에 가져올 수 있습니다. 본 창의 상태를 확인하십시오.", "bad"))
             return
-        name = filedialog.askopenfilename(parent=self, title="장비 결과 엑셀 선택",
-                                          filetypes=[("Excel 파일", "*.xlsx *.xlsm")])
+        self.asking = True
+        try:
+            name = filedialog.askopenfilename(parent=self, title="장비 결과 엑셀 선택",
+                                              filetypes=[("Excel 파일", "*.xlsx *.xlsm")])
+        finally:
+            self.asking = False
         if not name:
             return
         self.reset_view()
@@ -221,7 +291,7 @@ class ImportWindow(tk.Toplevel):
         path = app.source.path
         source = Path(name)
 
-        def work():
+        def work(report):
             with open(source, "rb") as f:
                 content = f.read(MAX_UPLOAD + 1)  # 읽은 길이로 검사한다(읽는 동안 커진 파일도 막는다)
             if not content:
@@ -230,10 +300,11 @@ class ImportWindow(tk.Toplevel):
                 raise ValueError("파일이 20MB보다 큽니다.")
             stamp = stamp_of(path)
             parsed = importer.parse(content)
-            analysis = importer.analyze(parsed, bv.build(path))
+            report(0.05)
+            analysis = importer.analyze(parsed, bv.build(path, lambda done: report(0.05 + 0.95 * done)))
             return parsed, analysis, stamp, path
 
-        self.run(work, lambda result, error: self.loaded(result, error, source.name))
+        self.run(work, lambda result, error: self.loaded(result, error, source.name), "장비 결과를 읽는 중")
 
     def loaded(self, result, error, filename):
         self.set_busy(False)
@@ -713,7 +784,7 @@ class ImportWindow(tk.Toplevel):
 
     def save(self):
         P, ui = self.P, self.ui
-        if not P or self.busy:
+        if not P or self.busy or self.asking:
             return
         choices = {d["name"]: dict(self.sel[d["name"]]) for d in P["drugs"] if self.on[d["name"]]}
         lines = []
@@ -734,7 +805,12 @@ class ImportWindow(tk.Toplevel):
         text += "그 짝 ion의 원자료가 함께 보관될 수 있으며, 이때 짝 ion의 검량선은 바뀌지 않습니다." \
             + (" 기존 유지 약물의 원자료도 보관합니다." if self.keep_raw.get() else "") \
             + "\n저장 후 뷰어는 새 파일을 읽습니다. 계속할까요?"
-        if not self.ask_save(text):
+        self.asking = True  # 확인 창이 뜨기 전에 처리되는 두 번째 누름이 확인 창을 또 만들지 않게
+        try:
+            agreed = self.ask_save(text)
+        finally:
+            self.asking = False
+        if not agreed or self.busy or self.P is not P:
             return
         source = self.app.source
         path = source.path
@@ -744,7 +820,7 @@ class ImportWindow(tk.Toplevel):
         shown_newer = P["newer"]  # 사용자가 확인란으로 동의한 최신본
         self.set_busy(True)
 
-        def work():
+        def work(report):
             if criterion not in ("r2", "acc"):
                 raise ValueError("선택 기준이 올바르지 않습니다.")
             if Path(path) != Path(base_path) or stamp_of(path) != stamp:
@@ -753,7 +829,8 @@ class ImportWindow(tk.Toplevel):
             if newer and not (allow_old and newer == shown_newer):  # 동의는 사용자가 본 그 최신본에 대해서만 유효하다
                 raise ValueError(f"지금 파일은 최신 저장본이 아닙니다(최신: {newer}). 이대로 저장하면 최신본의 변경이 빠진 파일이 "
                                  "새 최신본이 됩니다. [엑셀 파일 선택]으로 최신 파일을 고르거나, 아래에 나타난 확인란을 체크하십시오.")
-            out = importer.save(path, parsed, P, choices, criterion, filename, keep_raw=keep_raw, refs=refs)
+            out = importer.save(path, parsed, P, choices, criterion, filename, keep_raw=keep_raw, refs=refs,
+                                progress=report)
             if stamp_of(path) != stamp:  # 저장하는 동안 기준 엑셀이 바뀌었으면 서로 다른 시점의 내용이 섞였을 수 있다
                 try:
                     Path(out).unlink()
@@ -764,7 +841,7 @@ class ImportWindow(tk.Toplevel):
                                  "파일을 다시 선택해 비교하십시오.")
             return out
 
-        self.run(work, lambda result, error: self.saved_done(result, error, path))
+        self.run(work, lambda result, error: self.saved_done(result, error, path), "새 엑셀을 저장하는 중")
 
     def saved_done(self, out, error, previous):
         self.set_busy(False)
@@ -794,10 +871,17 @@ class ImportWindow(tk.Toplevel):
         if self.busy:  # 읽거나 저장하는 중에 닫으면 결과를 알릴 수 없다
             self.say(("작업 중입니다. 끝난 뒤에 닫으십시오.", ""))
             return
+        if self.asking:  # 확인 창이 뜨는 도중에 닫으면 오류가 난다
+            return
         if self.P and not self.saved and any(self.on.get(d["name"]) and any(
                 self.sel[d["name"]][k] != "keep" for k, _ in KINDS if d[k]) for d in self.P["drugs"]):
-            if not messagebox.askyesno("닫기", "아직 엑셀에 저장되지 않았습니다. 닫으면 선택한 내용이 사라집니다. 닫을까요?",
-                                       parent=self):
+            self.asking = True  # 이 물음이 떠 있는 동안 본 창이 먼저 닫히면 오류가 난다
+            try:
+                agreed = messagebox.askyesno("닫기", "아직 엑셀에 저장되지 않았습니다. 닫으면 선택한 내용이 사라집니다. 닫을까요?",
+                                             parent=self)
+            finally:
+                self.asking = False
+            if not agreed:
                 return
         OPEN.pop(id(self.app), None)
         self.destroy()

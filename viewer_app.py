@@ -599,6 +599,11 @@ class App:
                 win.lift()
                 win.say(("읽거나 저장하는 중에는 프로그램을 닫을 수 없습니다. 끝난 뒤에 닫으십시오.", "bad"))
                 return
+            if win.winfo_exists() and win.asking:
+                win.deiconify()
+                win.lift()
+                win.say(("열려 있는 파일 선택 창이나 확인 창을 먼저 닫으십시오.", "bad"))
+                return
         self.root.destroy()
 
     def open_import(self):
